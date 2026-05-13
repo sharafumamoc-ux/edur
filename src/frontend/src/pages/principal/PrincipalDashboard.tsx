@@ -45,6 +45,7 @@ import {
   type CurrentUser,
   type ExamResult,
   type FeeRecord,
+  type FinancialRecord,
   type HallTicketDesign,
   type HallTicketSubject,
   type LeaveApplication,
@@ -54,8 +55,10 @@ import {
   type Teacher,
   type TeacherAttendance,
   type Timetable,
+  type VehicleFeeRecord,
   calcAttendancePercent,
   deleteCalendarEventFromBackend,
+  deleteFinancialRecord,
   deleteNotificationFromBackend,
   deleteResultFromBackend,
   deleteStudentFromBackend,
@@ -65,6 +68,7 @@ import {
   getAttendance,
   getCalendarEvents,
   getFees,
+  getFinancialRecords,
   getHallTicketDesign,
   getLeaves,
   getNotifications,
@@ -79,6 +83,7 @@ import {
   saveCalendarEvents,
   saveFeeToBackend,
   saveFees,
+  saveFinancialRecord,
   saveHallTicketDesign,
   saveHallTicketDesignToBackend,
   saveLeaveToBackend,
@@ -101,9 +106,11 @@ import {
   setCurrentUser,
   syncStudentsFromBackend,
   syncTeachersFromBackend,
+  updateStudentVehicleFee,
   updateTeacherAttendanceInBackend,
 } from "@/store/data";
 import {
+  Bus,
   Check,
   Clock,
   DollarSign,
@@ -112,13 +119,16 @@ import {
   LayoutGrid,
   MessageSquare,
   Paperclip,
+  Phone,
   Plus,
   Printer,
   Send,
   Trash2,
+  TrendingUp,
   User,
   X,
 } from "lucide-react";
+import React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -127,6 +137,7 @@ interface Props {
   onLogout: () => void;
 }
 
+// ============================================================
 // ============================================================
 // Overview
 // ============================================================
@@ -717,7 +728,49 @@ function ManageTeachers() {
                   ["subject", "Subject"],
                   ["email", "Email"],
                   ["phone", "Phone"],
-                  ["class", "Assigned Class"],
+                ] as [keyof typeof form, string][]
+              ).map(([key, label]) => (
+                <div key={key} className="space-y-1">
+                  <Label>{label}</Label>
+                  <Input
+                    value={form[key]}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, [key]: e.target.value }))
+                    }
+                    placeholder={label}
+                    type="text"
+                  />
+                </div>
+              ))}
+              <div className="space-y-1">
+                <Label>Assigned Class</Label>
+                <Select
+                  value={form.class}
+                  onValueChange={(v) => setForm((f) => ({ ...f, class: v }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select class" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[
+                      "LKG A",
+                      "LKG B",
+                      "UKG A",
+                      "UKG B",
+                      "GRADE I",
+                      "GRADE II",
+                      "GRADE III",
+                      "GRADE IV",
+                    ].map((cls) => (
+                      <SelectItem key={cls} value={cls}>
+                        {cls}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {(
+                [
                   ["id", "Login ID"],
                   ["password", "Password"],
                 ] as [keyof typeof form, string][]
@@ -1073,7 +1126,6 @@ function ManageStudents() {
                 {(
                   [
                     ["name", "Full Name"],
-                    ["class", "Class"],
                     ["rollNo", "Roll Number"],
                     ["parentName", "Parent Name"],
                     ["parentPhone", "Parent Phone"],
@@ -1093,6 +1145,33 @@ function ManageStudents() {
                     />
                   </div>
                 ))}
+                <div className="space-y-1">
+                  <Label>Class</Label>
+                  <Select
+                    value={form.class}
+                    onValueChange={(v) => setForm((f) => ({ ...f, class: v }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select class" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[
+                        "LKG A",
+                        "LKG B",
+                        "UKG A",
+                        "UKG B",
+                        "GRADE I",
+                        "GRADE II",
+                        "GRADE III",
+                        "GRADE IV",
+                      ].map((cls) => (
+                        <SelectItem key={cls} value={cls}>
+                          {cls}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 {/* Class Teacher assignment */}
                 <div className="space-y-1">
                   <Label>Class Teacher (optional)</Label>
@@ -3092,756 +3171,6 @@ function StudentSuggestions() {
 }
 
 // ============================================================
-// Hall Tickets
-// ============================================================
-function PrincipalHallTickets() {
-  const [design, setDesign] = useState<HallTicketDesign>(getHallTicketDesign);
-
-  const allStudents = getStudents();
-  const classes = Array.from(new Set(allStudents.map((s) => s.class))).sort();
-  const [selectedClass, setSelectedClass] = useState<string>(classes[0] ?? "");
-  const [selectedStudentId, setSelectedStudentId] = useState<string>("");
-
-  const studentsInClass = allStudents.filter((s) => s.class === selectedClass);
-
-  // Auto-select first student when class changes
-  const firstStudentId = studentsInClass[0]?.id;
-  useEffect(() => {
-    if (studentsInClass.length > 0 && firstStudentId) {
-      setSelectedStudentId(firstStudentId);
-    } else {
-      setSelectedStudentId("");
-    }
-  }, [studentsInClass.length, firstStudentId]);
-
-  const selectedStudent =
-    studentsInClass.find((s) => s.id === selectedStudentId) ??
-    studentsInClass[0];
-
-  const printStyleRef = useRef<HTMLStyleElement | null>(null);
-
-  useEffect(() => {
-    const style = document.createElement("style");
-    style.id = "hall-ticket-print-style";
-    style.textContent = `
-      @media print {
-        body * { visibility: hidden !important; }
-        #hall-ticket-print-wrapper,
-        #hall-ticket-print-wrapper * { visibility: visible !important; }
-        #hall-ticket-print-wrapper {
-          position: fixed !important;
-          top: 0; left: 0;
-          width: 100vw;
-          display: flex;
-          align-items: flex-start;
-          justify-content: center;
-          padding: 20px;
-          background: white;
-        }
-        @page { margin: 1cm; size: A4; }
-      }
-    `;
-    document.head.appendChild(style);
-    printStyleRef.current = style;
-    return () => {
-      if (printStyleRef.current) {
-        document.head.removeChild(printStyleRef.current);
-      }
-    };
-  }, []);
-
-  const handleSaveDesign = async () => {
-    try {
-      await saveHallTicketDesignToBackend(design);
-    } catch (err) {
-      console.error("saveHallTicketDesignToBackend failed:", err);
-      saveHallTicketDesign(design);
-    }
-    toast.success("Hall ticket design saved");
-  };
-
-  const handleAddSubject = () => {
-    const newSubject: HallTicketSubject = {
-      id: generateId("subj"),
-      name: "",
-      date: "",
-      time: "",
-    };
-    setDesign((d) => ({ ...d, subjects: [...d.subjects, newSubject] }));
-  };
-
-  const handleDeleteSubject = (id: string) => {
-    setDesign((d) => ({
-      ...d,
-      subjects: d.subjects.filter((s) => s.id !== id),
-    }));
-  };
-
-  const handleSubjectChange = (
-    id: string,
-    field: keyof HallTicketSubject,
-    value: string,
-  ) => {
-    setDesign((d) => ({
-      ...d,
-      subjects: d.subjects.map((s) =>
-        s.id === id ? { ...s, [field]: value } : s,
-      ),
-    }));
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const principalProfile = getPrincipalProfile();
-  const logoSrc =
-    principalProfile.institutionLogo ||
-    "/assets/generated/rahmaniyya-logo-transparent.dim_300x300.png";
-
-  const borderStyleMap: Record<HallTicketDesign["borderStyle"], string> = {
-    solid: "3px solid",
-    double: "6px double",
-    dotted: "3px dotted",
-  };
-  const ticketBorder = `${borderStyleMap[design.borderStyle]} ${design.headerBg}`;
-
-  return (
-    <div>
-      <div className="mb-6">
-        <h2 className="section-title">Hall Tickets</h2>
-        <p className="section-subtitle">
-          Design the hall ticket template and preview per student
-        </p>
-      </div>
-
-      <div className="flex flex-col xl:flex-row gap-6">
-        {/* ── Left Panel: Design Editor ── */}
-        <div className="xl:w-[400px] shrink-0 space-y-4">
-          {/* Institution & Header */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-primary inline-block" />
-              Institution &amp; Header
-            </h3>
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Institution Name</Label>
-                <Input
-                  value={design.institutionName}
-                  onChange={(e) =>
-                    setDesign((d) => ({
-                      ...d,
-                      institutionName: e.target.value,
-                    }))
-                  }
-                  placeholder="School name"
-                  className="h-8 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Tagline / Sub-text</Label>
-                <Input
-                  value={design.tagline}
-                  onChange={(e) =>
-                    setDesign((d) => ({ ...d, tagline: e.target.value }))
-                  }
-                  placeholder="Sub-text below school name"
-                  className="h-8 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Header Background Color</Label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={design.headerBg}
-                    onChange={(e) =>
-                      setDesign((d) => ({ ...d, headerBg: e.target.value }))
-                    }
-                    className="w-9 h-9 rounded border border-border cursor-pointer p-0.5 bg-transparent"
-                  />
-                  <Input
-                    value={design.headerBg}
-                    onChange={(e) =>
-                      setDesign((d) => ({ ...d, headerBg: e.target.value }))
-                    }
-                    placeholder="#1e40af"
-                    className="h-8 text-sm font-mono"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Exam Details */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-primary inline-block" />
-              Exam Details
-            </h3>
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Exam Name</Label>
-                <Input
-                  value={design.examName}
-                  onChange={(e) =>
-                    setDesign((d) => ({ ...d, examName: e.target.value }))
-                  }
-                  placeholder="e.g. Annual Examination"
-                  className="h-8 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Exam Year</Label>
-                <Input
-                  value={design.examYear}
-                  onChange={(e) =>
-                    setDesign((d) => ({ ...d, examYear: e.target.value }))
-                  }
-                  placeholder="e.g. 2026"
-                  className="h-8 text-sm"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Subject Schedule */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-primary inline-block" />
-              Subject Schedule
-            </h3>
-            <div className="space-y-2 mb-3">
-              {design.subjects.map((subj, idx) => (
-                <div
-                  key={subj.id}
-                  className="flex items-start gap-1.5 bg-muted/40 rounded-lg p-2"
-                >
-                  <span className="text-xs text-muted-foreground font-mono pt-1 w-4 shrink-0">
-                    {idx + 1}.
-                  </span>
-                  <div className="flex-1 grid grid-cols-1 gap-1.5">
-                    <Input
-                      value={subj.name}
-                      onChange={(e) =>
-                        handleSubjectChange(subj.id, "name", e.target.value)
-                      }
-                      placeholder="Subject name"
-                      className="h-7 text-xs"
-                    />
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <Input
-                        type="date"
-                        value={subj.date}
-                        onChange={(e) =>
-                          handleSubjectChange(subj.id, "date", e.target.value)
-                        }
-                        className="h-7 text-xs"
-                      />
-                      <Input
-                        value={subj.time}
-                        onChange={(e) =>
-                          handleSubjectChange(subj.id, "time", e.target.value)
-                        }
-                        placeholder="e.g. 10:00 AM"
-                        className="h-7 text-xs"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteSubject(subj.id)}
-                    className="text-destructive hover:text-destructive/70 mt-0.5 shrink-0"
-                    title="Remove subject"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-              {design.subjects.length === 0 && (
-                <p className="text-xs text-muted-foreground text-center py-2">
-                  No subjects added yet
-                </p>
-              )}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full gap-1.5 text-xs h-8"
-              onClick={handleAddSubject}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Subject
-            </Button>
-          </div>
-
-          {/* Signature Options */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-primary inline-block" />
-              Signature &amp; Logo Options
-            </h3>
-            <div className="space-y-3">
-              {(
-                [
-                  ["showPrincipalSign", "Show Principal Signature"] as const,
-                  [
-                    "showClassTeacherSign",
-                    "Show Class Teacher Signature",
-                  ] as const,
-                  ["showLogo", "Show Logo as Watermark"] as const,
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="flex items-center justify-between">
-                  <Label
-                    className="text-xs cursor-pointer"
-                    htmlFor={`toggle-${key}`}
-                  >
-                    {label}
-                  </Label>
-                  <Switch
-                    id={`toggle-${key}`}
-                    checked={design[key]}
-                    onCheckedChange={(checked) =>
-                      setDesign((d) => ({ ...d, [key]: checked }))
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Border Style */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-primary inline-block" />
-              Border Style
-            </h3>
-            <Select
-              value={design.borderStyle}
-              onValueChange={(v) =>
-                setDesign((d) => ({
-                  ...d,
-                  borderStyle: v as HallTicketDesign["borderStyle"],
-                }))
-              }
-            >
-              <SelectTrigger className="h-8 text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="solid">Solid</SelectItem>
-                <SelectItem value="double">Double</SelectItem>
-                <SelectItem value="dotted">Dotted</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Save button */}
-          <Button onClick={handleSaveDesign} className="w-full gap-2">
-            <Check className="w-4 h-4" /> Save Design
-          </Button>
-        </div>
-
-        {/* ── Right Panel: Preview & Print ── */}
-        <div className="flex-1 min-w-0">
-          <div className="bg-card border border-border rounded-lg p-4 mb-4">
-            <h3 className="text-sm font-semibold text-foreground mb-3">
-              Preview for Student
-            </h3>
-            <div className="flex flex-wrap gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Class</Label>
-                <Select value={selectedClass} onValueChange={setSelectedClass}>
-                  <SelectTrigger className="h-8 text-sm w-32">
-                    <SelectValue placeholder="Select class" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {classes.map((c) => (
-                      <SelectItem key={c} value={c}>
-                        {c}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Student</Label>
-                <Select
-                  value={selectedStudentId}
-                  onValueChange={setSelectedStudentId}
-                >
-                  <SelectTrigger className="h-8 text-sm w-48">
-                    <SelectValue placeholder="Select student" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {studentsInClass.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex items-end">
-                <Button
-                  onClick={handlePrint}
-                  variant="outline"
-                  className="h-8 gap-1.5 text-sm"
-                >
-                  <Printer className="w-4 h-4" /> Print Hall Ticket
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          {/* Hall Ticket Preview */}
-          <div id="hall-ticket-print-wrapper">
-            <div
-              id="principal-hall-ticket-preview"
-              className="bg-white rounded-lg overflow-hidden"
-              style={{
-                border: ticketBorder,
-                maxWidth: "720px",
-                fontFamily: "'Times New Roman', Times, serif",
-                color: "#111",
-              }}
-            >
-              {/* Header */}
-              <div
-                className="px-6 py-5 flex items-center gap-4"
-                style={{ backgroundColor: design.headerBg }}
-              >
-                {design.showLogo && (
-                  <img
-                    src={logoSrc}
-                    alt="Logo"
-                    className="w-16 h-16 object-contain rounded"
-                    style={{
-                      background: "rgba(255,255,255,0.15)",
-                      padding: "4px",
-                    }}
-                  />
-                )}
-                <div className="flex-1 text-center">
-                  <h1
-                    className="text-xl font-bold tracking-wide"
-                    style={{
-                      color: "white",
-                      textShadow: "0 1px 2px rgba(0,0,0,0.3)",
-                    }}
-                  >
-                    {design.institutionName}
-                  </h1>
-                  {design.tagline && (
-                    <p
-                      className="text-sm mt-0.5"
-                      style={{ color: "rgba(255,255,255,0.85)" }}
-                    >
-                      {design.tagline}
-                    </p>
-                  )}
-                </div>
-                {design.showLogo && <div className="w-16 shrink-0" />}
-              </div>
-
-              {/* Title Banner */}
-              <div
-                className="text-center py-2.5"
-                style={{
-                  backgroundColor: `${design.headerBg}22`,
-                  borderBottom: `2px solid ${design.headerBg}44`,
-                }}
-              >
-                <p
-                  className="text-base font-bold tracking-widest uppercase"
-                  style={{ color: design.headerBg, letterSpacing: "0.2em" }}
-                >
-                  Hall Ticket
-                </p>
-                <p className="text-sm font-medium" style={{ color: "#444" }}>
-                  {design.examName} — {design.examYear}
-                </p>
-              </div>
-
-              {/* Body */}
-              <div className="px-6 pt-4 pb-5 relative">
-                {/* Watermark */}
-                {design.showLogo && (
-                  <img
-                    src={logoSrc}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute pointer-events-none select-none"
-                    style={{
-                      width: "220px",
-                      height: "220px",
-                      objectFit: "contain",
-                      opacity: 0.05,
-                      top: "50%",
-                      left: "50%",
-                      transform: "translate(-50%, -50%)",
-                    }}
-                  />
-                )}
-
-                {/* Student Info */}
-                <div className="flex items-start gap-5 mb-5">
-                  {/* Photo */}
-                  <div
-                    className="shrink-0 w-20 h-24 rounded overflow-hidden flex items-center justify-center text-2xl font-bold"
-                    style={{
-                      border: `2px solid ${design.headerBg}`,
-                      color: "white",
-                      backgroundColor: design.headerBg,
-                    }}
-                  >
-                    {selectedStudent?.photo ? (
-                      <img
-                        src={selectedStudent.photo}
-                        alt={selectedStudent.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      (selectedStudent?.name?.charAt(0) ?? "?")
-                    )}
-                  </div>
-
-                  {/* Details table */}
-                  <div className="flex-1 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-                    {[
-                      ["Student Name", selectedStudent?.name ?? "—"],
-                      ["Roll Number", selectedStudent?.rollNo ?? "—"],
-                      ["Class / Section", selectedStudent?.class ?? "—"],
-                      ["Student ID", selectedStudent?.id ?? "—"],
-                    ].map(([label, value]) => (
-                      <div
-                        key={label}
-                        className="border-b border-gray-200 pb-1"
-                      >
-                        <span
-                          className="block text-xs font-semibold uppercase tracking-wider"
-                          style={{ color: design.headerBg }}
-                        >
-                          {label}
-                        </span>
-                        <span className="font-medium text-gray-800">
-                          {value}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Subject Schedule */}
-                <div className="mb-5">
-                  <h3
-                    className="text-sm font-bold uppercase tracking-wider mb-2"
-                    style={{ color: design.headerBg }}
-                  >
-                    Examination Schedule
-                  </h3>
-                  <table
-                    className="w-full text-sm"
-                    style={{ borderCollapse: "collapse" }}
-                  >
-                    <thead>
-                      <tr
-                        style={{
-                          backgroundColor: design.headerBg,
-                          color: "white",
-                        }}
-                      >
-                        <th className="px-3 py-2 text-left text-xs font-semibold">
-                          #
-                        </th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold">
-                          Subject
-                        </th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold">
-                          Date
-                        </th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold">
-                          Time
-                        </th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold">
-                          Invigilator Sign
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {design.subjects.map((subj, idx) => (
-                        <tr
-                          key={subj.id}
-                          style={{
-                            backgroundColor:
-                              idx % 2 === 0 ? "white" : `${design.headerBg}0d`,
-                          }}
-                        >
-                          <td
-                            className="px-3 py-2 text-xs"
-                            style={{
-                              border: "1px solid #e5e7eb",
-                              color: "#666",
-                            }}
-                          >
-                            {idx + 1}
-                          </td>
-                          <td
-                            className="px-3 py-2 text-sm font-medium"
-                            style={{ border: "1px solid #e5e7eb" }}
-                          >
-                            {subj.name || "—"}
-                          </td>
-                          <td
-                            className="px-3 py-2 text-xs"
-                            style={{ border: "1px solid #e5e7eb" }}
-                          >
-                            {subj.date
-                              ? new Date(subj.date).toLocaleDateString(
-                                  "en-IN",
-                                  {
-                                    day: "2-digit",
-                                    month: "short",
-                                    year: "numeric",
-                                  },
-                                )
-                              : "—"}
-                          </td>
-                          <td
-                            className="px-3 py-2 text-xs"
-                            style={{ border: "1px solid #e5e7eb" }}
-                          >
-                            {subj.time || "—"}
-                          </td>
-                          <td
-                            className="px-3 py-2"
-                            style={{ border: "1px solid #e5e7eb" }}
-                          >
-                            <div
-                              className="border-b border-gray-400 mt-4"
-                              style={{ minWidth: "80px" }}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                      {design.subjects.length === 0 && (
-                        <tr>
-                          <td
-                            colSpan={5}
-                            className="px-3 py-3 text-center text-xs text-gray-500 italic"
-                            style={{ border: "1px solid #e5e7eb" }}
-                          >
-                            No subjects scheduled
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Instructions */}
-                <div
-                  className="text-xs mb-5 p-3 rounded"
-                  style={{
-                    backgroundColor: `${design.headerBg}0d`,
-                    border: `1px solid ${design.headerBg}33`,
-                    color: "#555",
-                  }}
-                >
-                  <p
-                    className="font-semibold mb-1"
-                    style={{ color: design.headerBg }}
-                  >
-                    Instructions:
-                  </p>
-                  <ol className="list-decimal list-inside space-y-0.5">
-                    <li>
-                      This hall ticket must be presented at the examination
-                      hall.
-                    </li>
-                    <li>
-                      Students must arrive 15 minutes before the examination.
-                    </li>
-                    <li>
-                      Mobile phones and electronic devices are strictly
-                      prohibited.
-                    </li>
-                    <li>Lost hall ticket will not be re-issued.</li>
-                  </ol>
-                </div>
-
-                {/* Signatures */}
-                {(design.showPrincipalSign || design.showClassTeacherSign) && (
-                  <div
-                    className="flex items-end justify-between mt-6 pt-4"
-                    style={{ borderTop: "1px solid #e5e7eb" }}
-                  >
-                    {design.showClassTeacherSign && (
-                      <div className="text-center">
-                        <div
-                          className="border-b-2 mb-1 mx-auto"
-                          style={{
-                            width: "120px",
-                            borderColor: design.headerBg,
-                          }}
-                        />
-                        <p
-                          className="text-xs font-semibold"
-                          style={{ color: "#555" }}
-                        >
-                          Class Teacher
-                        </p>
-                        <p className="text-xs" style={{ color: "#888" }}>
-                          Signature &amp; Date
-                        </p>
-                      </div>
-                    )}
-                    {design.showPrincipalSign && (
-                      <div className="text-center">
-                        <div
-                          className="border-b-2 mb-1 mx-auto"
-                          style={{
-                            width: "120px",
-                            borderColor: design.headerBg,
-                          }}
-                        />
-                        <p
-                          className="text-xs font-semibold"
-                          style={{ color: "#555" }}
-                        >
-                          Principal
-                        </p>
-                        <p className="text-xs" style={{ color: "#888" }}>
-                          Signature &amp; Seal
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Footer */}
-              <div
-                className="px-6 py-2 text-center text-xs"
-                style={{
-                  backgroundColor: `${design.headerBg}18`,
-                  borderTop: `1px solid ${design.headerBg}33`,
-                  color: "#666",
-                }}
-              >
-                {design.institutionName} · {design.examName} {design.examYear} ·
-                Official Hall Ticket
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================
 // Timetable Approval
 // ============================================================
 const DAYS_TT = [
@@ -4204,1066 +3533,956 @@ function TimetableApproval({ user }: { user: CurrentUser }) {
 }
 
 // ============================================================
-// Send Message to Parents
+// Timetable Management (Principal — direct create/edit/delete)
 // ============================================================
-const MESSAGE_TEMPLATES = [
-  {
-    label: "Results Update",
-    text: "Dear Parent, we are pleased to inform you about [Student Name]'s exam results. Please log in to the school portal for details.",
-  },
-  {
-    label: "Fee Reminder",
-    text: "Dear Parent, this is a reminder that the school fee for [Student Name] is due. Please clear the dues at the earliest.",
-  },
-  {
-    label: "Announcement",
-    text: "Dear Parent, please be informed of an important announcement from Rahmaniyya Public School. Kindly check the school portal.",
-  },
-  {
-    label: "General Notice",
-    text: "Dear Parent, this is an important notice from the school management. Please contact the school for more information.",
-  },
+const CLASS_LIST = [
+  "LKG A",
+  "LKG B",
+  "UKG A",
+  "UKG B",
+  "GRADE I",
+  "GRADE II",
+  "GRADE III",
+  "GRADE IV",
 ];
 
-function SendMessageToParents() {
-  const allStudents = getStudents();
-  const [message, setMessage] = useState("");
-  const [classFilter, setClassFilter] = useState("all");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [sending, setSending] = useState(false);
+const MGMT_DAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+const MGMT_PERIODS = [
+  "Period 1",
+  "Period 2",
+  "Period 3",
+  "Period 4",
+  "Period 5",
+  "Period 6",
+  "Period 7",
+  "Period 8",
+];
 
-  const uniqueClasses = Array.from(
-    new Set(allStudents.map((s) => s.class)),
-  ).sort();
+function TimetableManagement({ user }: { user: CurrentUser }) {
+  const [timetables, setTimetables] = useState<Timetable[]>(getTimetables());
+  const [selectedClass, setSelectedClass] = useState<string>(CLASS_LIST[0]);
+  const [editing, setEditing] = useState(false);
 
-  const filteredStudents =
-    classFilter === "all"
-      ? allStudents
-      : allStudents.filter((s) => s.class === classFilter);
+  // Schedule state: {[day]: {[period]: subject}}
+  const [schedule, setSchedule] = useState<
+    Record<string, Record<string, string>>
+  >({});
 
-  const allFilteredSelected =
-    filteredStudents.length > 0 &&
-    filteredStudents.every((s) => selected.has(s.id));
+  const existingTT = useMemo(
+    () => timetables.find((t) => t.class === selectedClass),
+    [timetables, selectedClass],
+  );
 
-  const toggleStudent = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleAll = () => {
-    if (allFilteredSelected) {
-      setSelected((prev) => {
-        const next = new Set(prev);
-        for (const s of filteredStudents) next.delete(s.id);
-        return next;
-      });
+  // Load existing timetable schedule into edit state when class changes
+  useEffect(() => {
+    if (existingTT) {
+      const flat: Record<string, Record<string, string>> = {};
+      for (const day of MGMT_DAYS) {
+        flat[day] = {};
+        for (const period of MGMT_PERIODS) {
+          flat[day][period] = existingTT.schedule[day]?.[period]?.subject ?? "";
+        }
+      }
+      setSchedule(flat);
     } else {
-      setSelected((prev) => {
-        const next = new Set(prev);
-        for (const s of filteredStudents) next.add(s.id);
-        return next;
-      });
+      const blank: Record<string, Record<string, string>> = {};
+      for (const day of MGMT_DAYS) {
+        blank[day] = {};
+        for (const period of MGMT_PERIODS) {
+          blank[day][period] = "";
+        }
+      }
+      setSchedule(blank);
     }
-  };
+    setEditing(false);
+  }, [existingTT]);
 
-  const buildWhatsAppUrl = (phone: string, msg: string) => {
-    const cleaned = phone.replace(/\D/g, "");
-    const withCountry = cleaned.startsWith("91") ? cleaned : `91${cleaned}`;
-    return `https://wa.me/${withCountry}?text=${encodeURIComponent(msg)}`;
-  };
-
-  const handleSendOne = (student: Student) => {
-    if (!message.trim()) {
-      toast.warning("Please type a message first");
-      return;
-    }
-    const personalised = message.replace(/\[Student Name\]/g, student.name);
-    const url = buildWhatsAppUrl(student.parentPhone, personalised);
-    window.open(url, "_blank");
-  };
-
-  const handleSendAll = async () => {
-    if (!message.trim()) {
-      toast.warning("Please type a message first");
-      return;
-    }
-    const targets = allStudents.filter((s) => selected.has(s.id));
-    if (targets.length === 0) {
-      toast.warning("Please select at least one student");
-      return;
-    }
-    setSending(true);
-    for (let i = 0; i < targets.length; i++) {
-      const s = targets[i];
-      const personalised = message.replace(/\[Student Name\]/g, s.name);
-      const url = buildWhatsAppUrl(s.parentPhone, personalised);
-      window.open(url, "_blank");
-      if (i < targets.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 300));
+  const initBlankSchedule = () => {
+    const blank: Record<string, Record<string, string>> = {};
+    for (const day of MGMT_DAYS) {
+      blank[day] = {};
+      for (const period of MGMT_PERIODS) {
+        blank[day][period] = "";
       }
     }
-    setSending(false);
-    toast.success(
-      `Opened WhatsApp for ${targets.length} parent${targets.length > 1 ? "s" : ""}`,
-    );
+    return blank;
   };
 
-  const totalSelected = allStudents.filter((s) => selected.has(s.id)).length;
+  const handleCellChange = (day: string, period: string, value: string) => {
+    setSchedule((prev) => ({
+      ...prev,
+      [day]: { ...prev[day], [period]: value },
+    }));
+  };
+
+  const handleSave = async () => {
+    // Build schedule in Timetable format
+    const builtSchedule: Timetable["schedule"] = {};
+    for (const day of MGMT_DAYS) {
+      builtSchedule[day] = {};
+      for (const period of MGMT_PERIODS) {
+        builtSchedule[day][period] = {
+          subject: schedule[day]?.[period] ?? "",
+          teacher: "",
+        };
+      }
+    }
+
+    const now = new Date().toISOString().split("T")[0];
+    const tt: Timetable = existingTT
+      ? {
+          ...existingTT,
+          schedule: builtSchedule,
+          updatedAt: now,
+          updatedBy: user.id,
+          approvalStatus: "approved",
+          approvedBy: user.id,
+          approvedAt: now,
+          approvalNote: undefined,
+        }
+      : {
+          id: generateId("tt"),
+          class: selectedClass,
+          schedule: builtSchedule,
+          updatedAt: now,
+          updatedBy: user.id,
+          approvalStatus: "approved",
+          approvedBy: user.id,
+          approvedAt: now,
+        };
+
+    try {
+      await saveTimetableToBackend(tt);
+    } catch (err) {
+      console.error("saveTimetableToBackend (principal) failed:", err);
+      const existing = getTimetables();
+      const idx = existing.findIndex((x) => x.class === selectedClass);
+      if (idx >= 0) {
+        existing[idx] = tt;
+      } else {
+        existing.push(tt);
+      }
+      saveTimetables(existing);
+    }
+    const updated = getTimetables();
+    setTimetables(updated);
+    setEditing(false);
+    toast.success(`Timetable for ${selectedClass} saved and approved`);
+  };
+
+  const handleDelete = async () => {
+    if (!existingTT) return;
+    if (
+      !window.confirm(
+        `Delete timetable for ${selectedClass}? This cannot be undone.`,
+      )
+    )
+      return;
+    const updated = timetables.filter((t) => t.class !== selectedClass);
+    saveTimetables(updated);
+    // Also try to remove from backend by saving tombstone — best effort
+    try {
+      await saveTimetableToBackend({
+        ...existingTT,
+        approvalStatus: "rejected",
+        approvalNote: "Deleted by principal",
+      });
+    } catch {
+      /* ignore */
+    }
+    setTimetables(updated);
+    setSchedule(initBlankSchedule());
+    toast.success(`Timetable for ${selectedClass} deleted`);
+  };
+
+  const handleStartEdit = () => {
+    if (!existingTT) {
+      setSchedule(initBlankSchedule());
+    }
+    setEditing(true);
+  };
 
   return (
     <div>
-      <h2 className="section-title">Send Message to Parents</h2>
+      <h2 className="section-title">Timetable Management</h2>
       <p className="section-subtitle">
-        Compose a custom message and send it to parents via WhatsApp
+        Create, edit, or delete timetables for any class. Principal-set
+        timetables are automatically approved.
       </p>
 
-      {/* Compose area */}
-      <div className="bg-card border border-border rounded-lg p-5 mb-5 max-w-2xl">
-        <h3 className="font-semibold text-foreground mb-3">Compose Message</h3>
-
-        {/* Quick templates */}
-        <div className="flex flex-wrap gap-2 mb-3">
-          {MESSAGE_TEMPLATES.map((t) => (
-            <button
-              key={t.label}
-              type="button"
-              onClick={() => setMessage(t.text)}
-              className="px-3 py-1 rounded-md border border-border text-xs font-medium text-foreground hover:bg-accent transition-colors"
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* Class selector */}
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        <div className="flex flex-wrap gap-2">
+          {CLASS_LIST.map((cls) => {
+            const hasTT = timetables.some(
+              (t) => t.class === cls && t.approvalStatus === "approved",
+            );
+            return (
+              <button
+                key={cls}
+                type="button"
+                onClick={() => setSelectedClass(cls)}
+                data-ocid={`timetable_mgmt.class.${cls.toLowerCase().replace(" ", "_")}`}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
+                  selectedClass === cls
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-card border-border text-foreground hover:bg-accent"
+                }`}
+              >
+                {cls}
+                {hasTT && <span className="ml-1.5 text-xs opacity-75">✓</span>}
+              </button>
+            );
+          })}
         </div>
-
-        <Textarea
-          placeholder="Type your custom message here, or click a template above. Use [Student Name] as a placeholder — it will be replaced with each student's actual name."
-          rows={5}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          className="mb-2"
-        />
-        <p className="text-xs text-muted-foreground">
-          Tip: Use <code className="bg-muted px-1 rounded">[Student Name]</code>{" "}
-          in your message — it will be personalised for each recipient.
-        </p>
       </div>
 
-      {/* Recipient filter & table */}
-      <div className="bg-card border border-border rounded-lg overflow-hidden mb-5">
-        {/* Filter row */}
-        <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-          <h3 className="font-semibold text-foreground text-sm">Recipients</h3>
-          <div className="flex items-center gap-2 ml-auto">
-            <Label className="text-xs text-muted-foreground">
-              Filter class:
-            </Label>
-            <Select value={classFilter} onValueChange={setClassFilter}>
-              <SelectTrigger className="h-8 text-xs w-36">
-                <SelectValue placeholder="All Classes" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Classes</SelectItem>
-                {uniqueClasses.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    Class {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      {/* Action header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h3 className="font-semibold text-foreground">
+            Class {selectedClass}
+          </h3>
+          {existingTT ? (
+            <p className="text-xs text-muted-foreground">
+              Last updated: {formatDate(existingTT.updatedAt)} ·{" "}
+              <span className="badge-success inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium">
+                Approved
+              </span>
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              No timetable set yet
+            </p>
+          )}
+        </div>
+        <div className="flex gap-2">
+          {!editing && (
             <Button
-              variant="outline"
               size="sm"
-              className="h-8 text-xs"
-              onClick={toggleAll}
+              className="gap-1.5"
+              onClick={handleStartEdit}
+              data-ocid="timetable_mgmt.edit_button"
             >
-              {allFilteredSelected ? "Deselect All" : "Select All"}
+              <Plus className="w-4 h-4" />
+              {existingTT ? "Edit Timetable" : "Create Timetable"}
             </Button>
-          </div>
+          )}
+          {editing && (
+            <>
+              <Button
+                size="sm"
+                className="gap-1.5 bg-green-600 hover:bg-green-700"
+                onClick={handleSave}
+                data-ocid="timetable_mgmt.save_button"
+              >
+                <Check className="w-4 h-4" /> Save & Approve
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setEditing(false)}
+                data-ocid="timetable_mgmt.cancel_button"
+              >
+                Cancel
+              </Button>
+            </>
+          )}
+          {existingTT && !editing && (
+            <Button
+              size="sm"
+              variant="destructive"
+              className="gap-1.5"
+              onClick={handleDelete}
+              data-ocid="timetable_mgmt.delete_button"
+            >
+              <Trash2 className="w-4 h-4" /> Delete
+            </Button>
+          )}
         </div>
-
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10">
-                <Checkbox
-                  checked={allFilteredSelected}
-                  onCheckedChange={toggleAll}
-                  aria-label="Toggle all visible students"
-                />
-              </TableHead>
-              <TableHead>Student Name</TableHead>
-              <TableHead>Class</TableHead>
-              <TableHead>Parent Name</TableHead>
-              <TableHead>Parent Phone</TableHead>
-              <TableHead className="w-20 text-center">Send</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredStudents.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  No students found
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredStudents.map((s) => (
-                <TableRow key={s.id}>
-                  <TableCell>
-                    <Checkbox
-                      checked={selected.has(s.id)}
-                      onCheckedChange={() => toggleStudent(s.id)}
-                      aria-label={`Select ${s.name}`}
-                    />
-                  </TableCell>
-                  <TableCell className="font-medium">{s.name}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{s.class}</Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {s.parentName || "—"}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground font-mono text-sm">
-                    {s.parentPhone || "—"}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <button
-                      type="button"
-                      onClick={() => handleSendOne(s)}
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-green-600 hover:bg-green-50 hover:text-green-700 transition-colors"
-                      title={`Send WhatsApp to ${s.parentName || s.name}'s parent`}
-                    >
-                      <Send className="w-4 h-4" />
-                    </button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
       </div>
 
-      {/* Send All button */}
-      <div className="flex items-center gap-4 flex-wrap">
-        <Button
-          onClick={handleSendAll}
-          disabled={sending}
-          className="gap-2 bg-green-600 hover:bg-green-700 text-white"
-          size="lg"
-        >
-          <Send className="w-5 h-5" />
-          {sending
-            ? "Opening WhatsApp..."
-            : "Send to All Selected via WhatsApp"}
-        </Button>
-        {totalSelected > 0 ? (
-          <span className="text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">
-              {totalSelected}
-            </span>{" "}
-            recipient{totalSelected !== 1 ? "s" : ""} selected
-          </span>
-        ) : (
-          <span className="text-sm text-muted-foreground">
-            No recipients selected — check the boxes above
-          </span>
-        )}
+      {/* Timetable grid */}
+      <div className="overflow-x-auto bg-card border border-border rounded-lg">
+        <table className="w-full text-xs min-w-[700px]">
+          <thead>
+            <tr
+              style={{
+                backgroundColor: "oklch(var(--primary))",
+                color: "oklch(var(--primary-foreground))",
+              }}
+            >
+              <th className="text-left py-3 px-4 font-semibold w-24">Period</th>
+              {MGMT_DAYS.map((d) => (
+                <th key={d} className="text-left py-3 px-3 font-semibold">
+                  {d}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {MGMT_PERIODS.map((period, pi) => (
+              <tr
+                key={period}
+                className={pi % 2 === 0 ? "bg-card" : "bg-muted/30"}
+              >
+                <td className="py-2.5 px-4 font-semibold text-foreground whitespace-nowrap">
+                  {period}
+                </td>
+                {MGMT_DAYS.map((day) => (
+                  <td
+                    key={day}
+                    className="py-1.5 px-2 border-l border-border/40"
+                  >
+                    {editing ? (
+                      <input
+                        type="text"
+                        value={schedule[day]?.[period] ?? ""}
+                        onChange={(e) =>
+                          handleCellChange(day, period, e.target.value)
+                        }
+                        placeholder="Subject"
+                        data-ocid={`timetable_mgmt.cell.${day.toLowerCase()}_${period.replace(" ", "_").toLowerCase()}`}
+                        className="w-full px-2 py-1 text-xs border border-border rounded bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    ) : (
+                      <span
+                        className={
+                          schedule[day]?.[period]
+                            ? "font-medium text-foreground"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {schedule[day]?.[period] || "—"}
+                      </span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      <p className="text-xs text-muted-foreground mt-3">
-        Each selected parent's WhatsApp will open in a new tab. Your browser may
-        ask permission to open multiple tabs — please allow it.
-      </p>
+      {editing && (
+        <div className="mt-4 p-3 bg-primary/5 border border-primary/20 rounded-lg text-xs text-muted-foreground">
+          💡 Fill in subject names for each period and day. Leave cells blank
+          for free periods or breaks. Click <strong>Save &amp; Approve</strong>{" "}
+          when done — the timetable will be immediately visible to students.
+        </div>
+      )}
+
+      {/* Summary: all classes with timetables */}
+      <div className="mt-8">
+        <h3 className="font-semibold text-foreground mb-3">
+          All Class Timetables
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {CLASS_LIST.map((cls) => {
+            const tt = timetables.find((t) => t.class === cls);
+            return (
+              <button
+                key={cls}
+                type="button"
+                className={`border rounded-lg p-3 cursor-pointer transition-colors text-left ${
+                  selectedClass === cls
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-card hover:bg-accent"
+                }`}
+                onClick={() => setSelectedClass(cls)}
+                data-ocid={`timetable_mgmt.summary.${cls.toLowerCase().replace(" ", "_")}`}
+              >
+                <p className="font-semibold text-sm text-foreground">{cls}</p>
+                {tt ? (
+                  <span className="badge-success inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium mt-1">
+                    ✓ Set
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground mt-1">
+                    Not set
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
 
 // ============================================================
-// Fee Report
+// Expenses & Income
 // ============================================================
-function FeeReport() {
-  const [fees, setFees] = useState<FeeRecord[]>(() => getFees());
-  // Read students once with lazy initializer
-  const students = useMemo(() => getStudents(), []);
-
-  const [classFilter, setClassFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [studentSearch, setStudentSearch] = useState("");
-
-  // Add Fee Record dialog state
+function ExpensesIncome() {
+  const [records, setRecords] = useState<FinancialRecord[]>(() =>
+    getFinancialRecords(),
+  );
   const [addOpen, setAddOpen] = useState(false);
-  const [addForm, setAddForm] = useState({
-    studentId: "",
+  const [filterMonth, setFilterMonth] = useState<string>(() =>
+    new Date().toISOString().slice(0, 7),
+  );
+  const [filterType, setFilterType] = useState<"all" | "income" | "expense">(
+    "all",
+  );
+  const [filterCategory, setFilterCategory] = useState("");
+  const [reportYear, setReportYear] = useState<string>(() =>
+    String(new Date().getFullYear()),
+  );
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    type: "income" as "income" | "expense",
+    category: "",
+    description: "",
     amount: "",
     date: new Date().toISOString().split("T")[0],
-    status: "pending",
-    method: "",
-    description: "",
-    receiptNumber: "",
+    receiptNo: "",
+    voucherNumber: "",
   });
 
-  // Delete confirm state
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
 
-  // Unique classes from students (memoized)
-  const classes = useMemo(
-    () => Array.from(new Set(students.map((s) => s.class))).sort(),
-    [students],
-  );
-
-  // O(1) student lookup map
-  const studentMap = useMemo(
-    () =>
-      Object.fromEntries(
-        students.map((s) => [s.id, { name: s.name, class: s.class }]),
-      ),
-    [students],
-  );
-
-  // Join fees with student info (memoized - no .find() per row)
-  const enriched = useMemo(
-    () =>
-      fees.map((f) => {
-        const student = studentMap[f.studentId];
-        return {
-          ...f,
-          studentName: student?.name ?? "Unknown",
-          studentClass: student?.class ?? "—",
-        };
-      }),
-    [fees, studentMap],
-  );
-
-  const filtered = useMemo(() => {
-    return enriched.filter((f) => {
-      const classMatch =
-        classFilter === "all" || f.studentClass === classFilter;
-      const statusMatch = statusFilter === "all" || f.status === statusFilter;
-      const searchMatch =
-        studentSearch === "" ||
-        f.studentName.toLowerCase().includes(studentSearch.toLowerCase());
-      return classMatch && statusMatch && searchMatch;
-    });
-  }, [enriched, classFilter, statusFilter, studentSearch]);
-
-  // Summary totals (memoized)
-  const { paged: pagedFees, pagination: feePagination } = usePagination(
-    filtered,
-    15,
-  );
-
-  const { totalCollected, totalPartial, totalPending } = useMemo(() => {
-    let collected = 0;
-    let partial = 0;
-    let pending = 0;
-    for (const f of filtered) {
-      if (f.status === "paid") collected += f.amount;
-      else if (f.status === "partial") partial += f.amount;
-      else if (f.status === "pending") pending += f.amount;
-    }
-    return {
-      totalCollected: collected,
-      totalPartial: partial,
-      totalPending: pending,
-    };
-  }, [filtered]);
-
-  // ── Time-period fee summaries ──────────────────────────────
-  const periodSummaries = useMemo(() => {
-    const now = new Date();
-    const todayStr = now.toISOString().split("T")[0]; // YYYY-MM-DD
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth(); // 0-indexed
-
-    // Weekly boundary: 7 days ago at start of that day
-    const weekAgo = new Date(now);
-    weekAgo.setDate(weekAgo.getDate() - 6);
-    weekAgo.setHours(0, 0, 0, 0);
-
-    type EnrichedFee = (typeof enriched)[number];
-
-    function computeSummary(records: EnrichedFee[]) {
-      let paid = 0;
-      let partial = 0;
-      let pending = 0;
-      for (const r of records) {
-        if (r.status === "paid") paid += r.amount;
-        else if (r.status === "partial") partial += r.amount;
-        else if (r.status === "pending") pending += r.amount;
-      }
-      return { paid, partial, pending, count: records.length };
-    }
-
-    const daily = enriched.filter((r) => r.date === todayStr);
-
-    const weekly = enriched.filter((r) => {
-      if (!r.date) return false;
-      const d = new Date(r.date);
-      return d >= weekAgo && d <= now;
-    });
-
-    const monthly = enriched.filter((r) => {
-      if (!r.date) return false;
+  // Summary cards
+  const summary = useMemo(() => {
+    const thisMonthRecords = records.filter((r) => {
       const d = new Date(r.date);
       return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
     });
+    const thisYearRecords = records.filter(
+      (r) => new Date(r.date).getFullYear() === currentYear,
+    );
 
-    const yearly = enriched.filter((r) => {
-      if (!r.date) return false;
-      return new Date(r.date).getFullYear() === currentYear;
-    });
+    const monthIncome = thisMonthRecords
+      .filter((r) => r.type === "income")
+      .reduce((s, r) => s + r.amount, 0);
+    const monthExpense = thisMonthRecords
+      .filter((r) => r.type === "expense")
+      .reduce((s, r) => s + r.amount, 0);
+    const yearIncome = thisYearRecords
+      .filter((r) => r.type === "income")
+      .reduce((s, r) => s + r.amount, 0);
+    const yearExpense = thisYearRecords
+      .filter((r) => r.type === "expense")
+      .reduce((s, r) => s + r.amount, 0);
 
     return {
-      daily: computeSummary(daily),
-      weekly: computeSummary(weekly),
-      monthly: computeSummary(monthly),
-      yearly: computeSummary(yearly),
+      monthIncome,
+      monthExpense,
+      monthNet: monthIncome - monthExpense,
+      yearNet: yearIncome - yearExpense,
     };
-  }, [enriched]);
+  }, [records, currentYear, currentMonth]);
 
-  // ── Add Fee Record ─────────────────────────────────────────
-  const handleAddFee = () => {
-    if (!addForm.studentId || !addForm.amount || !addForm.date) {
-      toast.error("Please fill in Student, Amount, and Date");
+  // Filtered records
+  const filtered = useMemo(() => {
+    return records.filter((r) => {
+      const rMonth = r.date.slice(0, 7);
+      if (filterMonth && rMonth !== filterMonth) return false;
+      if (filterType !== "all" && r.type !== filterType) return false;
+      if (
+        filterCategory &&
+        !r.category.toLowerCase().includes(filterCategory.toLowerCase())
+      )
+        return false;
+      return true;
+    });
+  }, [records, filterMonth, filterType, filterCategory]);
+
+  const handleAdd = () => {
+    if (!form.category || !form.amount || !form.date) {
+      toast.error("Please fill in Category, Amount, and Date");
       return;
     }
-    const newFee: FeeRecord = {
-      id: generateId("fee"),
-      studentId: addForm.studentId,
-      amount: Number(addForm.amount),
-      date: addForm.date,
-      status: addForm.status as FeeRecord["status"],
-      method: addForm.method,
-      description: addForm.description,
-      receiptNumber: addForm.receiptNumber || undefined,
+    const rec: FinancialRecord = {
+      id: generateId("fin"),
+      type: form.type,
+      category: form.category,
+      description: form.description,
+      amount: Number(form.amount),
+      date: form.date,
+      createdAt: new Date().toISOString(),
+      receiptNo: form.receiptNo || undefined,
+      voucherNumber: form.voucherNumber || undefined,
+      sourceType: "manual",
     };
-    const updated = [...fees, newFee];
-    setFees(updated);
-    saveFees(updated);
-    saveFeeToBackend(newFee);
-    toast.success("Fee record added");
+    saveFinancialRecord(rec);
+    setRecords(getFinancialRecords());
+    toast.success(
+      `${form.type === "income" ? "Income" : "Expense"} record added`,
+    );
     setAddOpen(false);
-    setAddForm({
-      studentId: "",
+    setForm({
+      type: "income",
+      category: "",
+      description: "",
       amount: "",
       date: new Date().toISOString().split("T")[0],
-      status: "pending",
-      method: "",
-      description: "",
-      receiptNumber: "",
+      receiptNo: "",
+      voucherNumber: "",
     });
   };
 
-  // ── Delete Fee Record ───────────────────────────────────────
-  const handleDeleteFee = (id: string) => {
-    const updated = fees.filter((f) => f.id !== id);
-    setFees(updated);
-    saveFees(updated);
+  const handleDelete = (id: string) => {
+    deleteFinancialRecord(id);
+    setRecords(getFinancialRecords());
     setDeleteConfirmId(null);
-    toast.success("Fee record deleted");
+    toast.success("Record deleted");
   };
 
-  const handleDownloadCSV = () => {
-    const headers = [
-      "Student Name",
-      "Class",
-      "Amount (₹)",
-      "Date",
-      "Status",
-      "Method",
-      "Description",
-      "Receipt No.",
-    ];
-    const rows = filtered.map((f) => [
-      f.studentName,
-      f.studentClass,
-      f.amount,
-      f.date || "—",
-      f.status,
-      f.method || "—",
-      f.description,
-      f.receiptNumber ?? "—",
-    ]);
-    const csv = [headers, ...rows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","),
-      )
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `fee-report-${new Date().toISOString().split("T")[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Fee data exported as CSV");
-  };
-
-  // ── PDF Download ────────────────────────────────────────────
-  const handleDownloadPDF = () => {
+  const handleDownloadMonthly = () => {
+    const [year, month] = filterMonth.split("-").map(Number);
+    const monthRecords = records.filter((r) => {
+      const d = new Date(r.date);
+      return d.getFullYear() === year && d.getMonth() + 1 === month;
+    });
     const schoolName =
       getPrincipalProfile().institutionName ?? "Rahmaniyya Public School";
-    const dateStr = new Date().toLocaleDateString("en-IN", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-    const filterInfo = [
-      classFilter !== "all" ? `Class: ${classFilter}` : "All Classes",
-      statusFilter !== "all"
-        ? `Status: ${statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}`
-        : "All Statuses",
-      studentSearch ? `Student: ${studentSearch}` : null,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    const monthLabel = new Date(year, month - 1, 1).toLocaleDateString(
+      "en-IN",
+      { year: "numeric", month: "long" },
+    );
+    const totalIncome = monthRecords
+      .filter((r) => r.type === "income")
+      .reduce((s, r) => s + r.amount, 0);
+    const totalExpense = monthRecords
+      .filter((r) => r.type === "expense")
+      .reduce((s, r) => s + r.amount, 0);
 
-    const tableRows = filtered
+    const rows = monthRecords
       .map(
-        (f, i) => `
-      <tr style="background:${i % 2 === 0 ? "#f9fafb" : "#fff"}">
-        <td>${i + 1}</td>
-        <td>${f.studentName}</td>
-        <td>${f.studentClass}</td>
-        <td style="text-align:right">₹${f.amount.toLocaleString("en-IN")}</td>
-        <td>${f.date ? new Date(f.date).toLocaleDateString("en-IN") : "—"}</td>
-        <td><span style="padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;background:${f.status === "paid" ? "#dcfce7" : f.status === "pending" ? "#fee2e2" : "#fef9c3"};color:${f.status === "paid" ? "#166534" : f.status === "pending" ? "#991b1b" : "#854d0e"}">${f.status.toUpperCase()}</span></td>
-        <td>${f.method || "—"}</td>
-        <td>${f.description || "—"}</td>
-        <td>${f.receiptNumber ?? "—"}</td>
+        (r, i) => `<tr style="background:${i % 2 === 0 ? "#f9fafb" : "#fff"}">
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.date}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;color:${r.type === "income" ? "#16a34a" : "#dc2626"};font-weight:600">${r.type.charAt(0).toUpperCase() + r.type.slice(1)}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.category}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.description || "—"}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.receiptNo || "—"}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.voucherNumber || "—"}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right">₹${r.amount.toLocaleString("en-IN")}</td>
       </tr>`,
       )
       .join("");
 
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Fee Report — ${schoolName}</title>
-  <style>
-    body { font-family: Arial, sans-serif; margin: 32px; color: #111; }
-    h1 { font-size: 22px; margin: 0; color: #1a3c6e; }
-    h2 { font-size: 15px; margin: 4px 0 2px; color: #374151; font-weight: 500; }
-    .meta { font-size: 12px; color: #6b7280; margin-bottom: 16px; }
-    .summary { display: flex; gap: 16px; margin-bottom: 20px; }
-    .summary-card { padding: 10px 16px; border-radius: 8px; min-width: 120px; }
-    .summary-card .label { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-bottom: 4px; }
-    .summary-card .value { font-size: 18px; font-weight: 700; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th { background: #1a3c6e; color: #fff; padding: 8px 10px; text-align: left; }
-    td { padding: 7px 10px; border-bottom: 1px solid #e5e7eb; }
-    @media print { body { margin: 16px; } }
-  </style>
-</head>
-<body>
-  <h1>${schoolName}</h1>
-  <h2>Fee Report</h2>
-  <p class="meta">Generated on ${dateStr} &nbsp;|&nbsp; Filters: ${filterInfo} &nbsp;|&nbsp; ${filtered.length} record(s)</p>
-  <div class="summary">
-    <div class="summary-card" style="background:#dcfce7">
-      <div class="label" style="color:#166534">Collected (Paid)</div>
-      <div class="value" style="color:#166534">₹${totalCollected.toLocaleString("en-IN")}</div>
+    const html = `<!DOCTYPE html><html><head><title>Monthly Audit Report - ${monthLabel}</title>
+    <style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:22px}h2{font-size:16px;color:#555}table{width:100%;border-collapse:collapse;margin-top:16px}th{background:#1e3a5f;color:#fff;padding:10px 12px;text-align:left;border:1px solid #e5e7eb}.summary{display:flex;gap:32px;margin:16px 0;padding:16px;background:#f0f9ff;border-radius:8px}.sum-item{text-align:center}.sum-label{font-size:12px;color:#666}.sum-value{font-size:20px;font-weight:700}</style>
+    </head><body>
+    <h1>${schoolName}</h1>
+    <h2>Monthly Audit Report — ${monthLabel}</h2>
+    <div class="summary">
+      <div class="sum-item"><div class="sum-label">Total Income</div><div class="sum-value" style="color:#16a34a">₹${totalIncome.toLocaleString("en-IN")}</div></div>
+      <div class="sum-item"><div class="sum-label">Total Expenses</div><div class="sum-value" style="color:#dc2626">₹${totalExpense.toLocaleString("en-IN")}</div></div>
+      <div class="sum-item"><div class="sum-label">Net Balance</div><div class="sum-value" style="color:${totalIncome - totalExpense >= 0 ? "#16a34a" : "#dc2626"}">₹${(totalIncome - totalExpense).toLocaleString("en-IN")}</div></div>
     </div>
-    <div class="summary-card" style="background:#fef9c3">
-      <div class="label" style="color:#854d0e">Partial</div>
-      <div class="value" style="color:#854d0e">₹${totalPartial.toLocaleString("en-IN")}</div>
-    </div>
-    <div class="summary-card" style="background:#fee2e2">
-      <div class="label" style="color:#991b1b">Pending</div>
-      <div class="value" style="color:#991b1b">₹${totalPending.toLocaleString("en-IN")}</div>
-    </div>
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>#</th><th>Student Name</th><th>Class</th><th>Amount (₹)</th>
-        <th>Date</th><th>Status</th><th>Method</th><th>Description</th><th>Receipt No.</th>
-      </tr>
-    </thead>
-    <tbody>${tableRows}</tbody>
-  </table>
-</body>
-</html>`;
+    <table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th>Receipt No</th><th>Voucher No</th><th style="text-align:right">Amount</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7" style="text-align:center;padding:16px;color:#999">No records for this month</td></tr>'}</tbody></table>
+    <p style="margin-top:24px;font-size:12px;color:#999">Generated on ${new Date().toLocaleDateString("en-IN", { year: "numeric", month: "long", day: "numeric" })}</p>
+    <script>window.onload=()=>window.print()</script></body></html>`;
 
-    const win = window.open("", "_blank");
-    if (win) {
-      win.document.write(html);
-      win.document.close();
-      win.focus();
-      setTimeout(() => {
-        win.print();
-      }, 400);
-    } else {
-      toast.error("Pop-up blocked. Please allow pop-ups and try again.");
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.write(html);
+      w.document.close();
     }
   };
 
-  const statusColors: Record<string, string> = {
-    paid: "badge-success",
-    pending: "badge-destructive",
-    partial: "badge-warning",
+  const handleDownloadYearly = () => {
+    const year = Number(reportYear);
+    const yearRecords = records.filter(
+      (r) => new Date(r.date).getFullYear() === year,
+    );
+    const schoolName =
+      getPrincipalProfile().institutionName ?? "Rahmaniyya Public School";
+    const totalIncome = yearRecords
+      .filter((r) => r.type === "income")
+      .reduce((s, r) => s + r.amount, 0);
+    const totalExpense = yearRecords
+      .filter((r) => r.type === "expense")
+      .reduce((s, r) => s + r.amount, 0);
+
+    // Group by month for summary
+    const monthSummary: Record<number, { income: number; expense: number }> =
+      {};
+    for (let m = 0; m < 12; m++) {
+      monthSummary[m] = { income: 0, expense: 0 };
+    }
+    for (const r of yearRecords) {
+      const m = new Date(r.date).getMonth();
+      if (r.type === "income") monthSummary[m].income += r.amount;
+      else monthSummary[m].expense += r.amount;
+    }
+
+    const monthNames = [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ];
+
+    const monthRows = monthNames
+      .map(
+        (
+          name,
+          i,
+        ) => `<tr style="background:${i % 2 === 0 ? "#f9fafb" : "#fff"}">
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${name}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#16a34a;text-align:right">₹${monthSummary[i].income.toLocaleString("en-IN")}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#dc2626;text-align:right">₹${monthSummary[i].expense.toLocaleString("en-IN")}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;color:${monthSummary[i].income - monthSummary[i].expense >= 0 ? "#16a34a" : "#dc2626"};font-weight:600;text-align:right">₹${(monthSummary[i].income - monthSummary[i].expense).toLocaleString("en-IN")}</td>
+      </tr>`,
+      )
+      .join("");
+
+    const detailRows = yearRecords
+      .map(
+        (r, i) => `<tr style="background:${i % 2 === 0 ? "#f9fafb" : "#fff"}">
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.date}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;color:${r.type === "income" ? "#16a34a" : "#dc2626"};font-weight:600">${r.type.charAt(0).toUpperCase() + r.type.slice(1)}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.category}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb">${r.description || "—"}</td>
+        <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right">₹${r.amount.toLocaleString("en-IN")}</td>
+      </tr>`,
+      )
+      .join("");
+
+    const html = `<!DOCTYPE html><html><head><title>Yearly Audit Report ${year}</title>
+    <style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:22px}h2{font-size:16px;color:#555}h3{font-size:14px;margin-top:24px}table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#1e3a5f;color:#fff;padding:10px 12px;text-align:left;border:1px solid #e5e7eb}.summary{display:flex;gap:32px;margin:16px 0;padding:16px;background:#f0f9ff;border-radius:8px}.sum-item{text-align:center}.sum-label{font-size:12px;color:#666}.sum-value{font-size:20px;font-weight:700}</style>
+    </head><body>
+    <h1>${schoolName}</h1>
+    <h2>Yearly Audit Report — ${year}</h2>
+    <div class="summary">
+      <div class="sum-item"><div class="sum-label">Total Income</div><div class="sum-value" style="color:#16a34a">₹${totalIncome.toLocaleString("en-IN")}</div></div>
+      <div class="sum-item"><div class="sum-label">Total Expenses</div><div class="sum-value" style="color:#dc2626">₹${totalExpense.toLocaleString("en-IN")}</div></div>
+      <div class="sum-item"><div class="sum-label">Net Balance</div><div class="sum-value" style="color:${totalIncome - totalExpense >= 0 ? "#16a34a" : "#dc2626"}">₹${(totalIncome - totalExpense).toLocaleString("en-IN")}</div></div>
+    </div>
+    <h3>Monthly Summary</h3>
+    <table><thead><tr><th>Month</th><th style="text-align:right">Income</th><th style="text-align:right">Expense</th><th style="text-align:right">Net</th></tr></thead>
+    <tbody>${monthRows}</tbody></table>
+    <h3>Detailed Records</h3>
+    <table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th style="text-align:right">Amount</th></tr></thead>
+    <tbody>${detailRows || '<tr><td colspan="5" style="text-align:center;padding:16px;color:#999">No records for this year</td></tr>'}</tbody></table>
+    <p style="margin-top:24px;font-size:12px;color:#999">Generated on ${new Date().toLocaleDateString("en-IN", { year: "numeric", month: "long", day: "numeric" })}</p>
+    <script>window.onload=()=>window.print()</script></body></html>`;
+
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.write(html);
+      w.document.close();
+    }
   };
 
   return (
-    <div>
-      <h2 className="section-title">Fee Report</h2>
-      <p className="section-subtitle">
-        View, manage, and download all students' fee records
-      </p>
-
-      {/* ── Fee Status Summary by Time Period ── */}
-      <div className="mb-6">
-        <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-          <DollarSign className="w-4 h-4 text-primary" />
-          Fee Status Summary
-        </h3>
-        <Tabs defaultValue="monthly">
-          <TabsList className="mb-4 w-full sm:w-auto">
-            <TabsTrigger value="daily" data-ocid="fee_summary.daily_tab">
-              Daily
-            </TabsTrigger>
-            <TabsTrigger value="weekly" data-ocid="fee_summary.weekly_tab">
-              Weekly
-            </TabsTrigger>
-            <TabsTrigger value="monthly" data-ocid="fee_summary.monthly_tab">
-              Monthly
-            </TabsTrigger>
-            <TabsTrigger value="yearly" data-ocid="fee_summary.yearly_tab">
-              Yearly
-            </TabsTrigger>
-          </TabsList>
-
-          {(["daily", "weekly", "monthly", "yearly"] as const).map((period) => {
-            const s = periodSummaries[period];
-            const labels: Record<typeof period, string> = {
-              daily: "today",
-              weekly: "the last 7 days",
-              monthly: "this month",
-              yearly: "this year",
-            };
-            return (
-              <TabsContent key={period} value={period}>
-                <p className="text-xs text-muted-foreground mb-3">
-                  Fee records from {labels[period]} — {s.count} transaction
-                  {s.count !== 1 ? "s" : ""}
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {/* Collected */}
-                  <div
-                    className="bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 rounded-lg p-4"
-                    data-ocid="fee_summary.collected_card"
-                  >
-                    <p className="text-xs text-green-700 dark:text-green-400 uppercase tracking-wide font-medium mb-1">
-                      Collected
-                    </p>
-                    <p className="text-xl font-bold text-green-700 dark:text-green-400">
-                      ₹{s.paid.toLocaleString("en-IN")}
-                    </p>
-                    <p className="text-xs text-green-600/70 dark:text-green-500/70 mt-0.5">
-                      Paid
-                    </p>
-                  </div>
-
-                  {/* Partial */}
-                  <div
-                    className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg p-4"
-                    data-ocid="fee_summary.partial_card"
-                  >
-                    <p className="text-xs text-amber-700 dark:text-amber-400 uppercase tracking-wide font-medium mb-1">
-                      Partial
-                    </p>
-                    <p className="text-xl font-bold text-amber-700 dark:text-amber-400">
-                      ₹{s.partial.toLocaleString("en-IN")}
-                    </p>
-                    <p className="text-xs text-amber-600/70 dark:text-amber-500/70 mt-0.5">
-                      Partial Payments
-                    </p>
-                  </div>
-
-                  {/* Pending */}
-                  <div
-                    className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-lg p-4"
-                    data-ocid="fee_summary.pending_card"
-                  >
-                    <p className="text-xs text-red-700 dark:text-red-400 uppercase tracking-wide font-medium mb-1">
-                      Pending
-                    </p>
-                    <p className="text-xl font-bold text-red-700 dark:text-red-400">
-                      ₹{s.pending.toLocaleString("en-IN")}
-                    </p>
-                    <p className="text-xs text-red-600/70 dark:text-red-500/70 mt-0.5">
-                      Outstanding
-                    </p>
-                  </div>
-
-                  {/* Transactions */}
-                  <div
-                    className="bg-card border border-border rounded-lg p-4"
-                    data-ocid="fee_summary.transactions_card"
-                  >
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium mb-1">
-                      Transactions
-                    </p>
-                    <p className="text-xl font-bold text-foreground">
-                      {s.count}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Total records
-                    </p>
-                  </div>
-                </div>
-              </TabsContent>
-            );
-          })}
-        </Tabs>
-      </div>
-
-      {/* Summary cards — All time (filter-based) */}
-      <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-        <LayoutGrid className="w-4 h-4 text-primary" />
-        All-Time Overview{" "}
-        <span className="text-xs font-normal text-muted-foreground">
-          (based on active filters)
-        </span>
-      </h3>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <div className="bg-card border border-border rounded-lg p-4">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
-            Total Collected (Paid)
-          </p>
-          <p className="text-2xl font-bold text-green-600">
-            ₹{totalCollected.toLocaleString("en-IN")}
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">
+            Expenses &amp; Income
+          </h2>
+          <p className="text-muted-foreground text-sm mt-1">
+            Track all school finances and download audit reports
           </p>
         </div>
-        <div className="bg-card border border-border rounded-lg p-4">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
-            Partial Payments
-          </p>
-          <p className="text-2xl font-bold text-amber-600">
-            ₹{totalPartial.toLocaleString("en-IN")}
-          </p>
-        </div>
-        <div className="bg-card border border-border rounded-lg p-4">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
-            Total Pending
-          </p>
-          <p className="text-2xl font-bold text-destructive">
-            ₹{totalPending.toLocaleString("en-IN")}
-          </p>
-        </div>
-      </div>
-
-      {/* Filters row + Add button */}
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <Input
-          placeholder="Search student..."
-          value={studentSearch}
-          onChange={(e) => setStudentSearch(e.target.value)}
-          className="w-44"
-          data-ocid="fee_report.student_search_input"
-        />
-
-        <Select value={classFilter} onValueChange={setClassFilter}>
-          <SelectTrigger className="w-40" data-ocid="fee_report.class_select">
-            <SelectValue placeholder="All Classes" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Classes</SelectItem>
-            {classes.map((c) => (
-              <SelectItem key={c} value={c}>
-                Class {c}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-40" data-ocid="fee_report.status_select">
-            <SelectValue placeholder="All Statuses" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
-            <SelectItem value="paid">Paid</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="partial">Partial</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 ml-auto flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={handleDownloadCSV}
-            data-ocid="fee_report.csv_download_button"
-          >
-            <Download className="w-4 h-4" />
-            CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={handleDownloadPDF}
-            data-ocid="fee_report.pdf_download_button"
-          >
-            <FileDown className="w-4 h-4" />
-            Download PDF
-          </Button>
-
-          {/* Add Fee Record dialog */}
-          <Dialog open={addOpen} onOpenChange={setAddOpen}>
-            <DialogTrigger asChild>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                data-ocid="fee_report.add_open_modal_button"
-              >
-                <Plus className="w-4 h-4" />
-                Add Fee Record
-              </Button>
-            </DialogTrigger>
-            <DialogContent
-              className="max-w-md"
-              data-ocid="fee_report.add_dialog"
-            >
-              <DialogHeader>
-                <DialogTitle>Add Fee Record</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4 py-2">
-                {/* Student */}
+        <Dialog open={addOpen} onOpenChange={setAddOpen}>
+          <DialogTrigger asChild>
+            <Button data-ocid="expenses.open_modal_button">
+              <Plus className="w-4 h-4 mr-2" />
+              Add Record
+            </Button>
+          </DialogTrigger>
+          <DialogContent data-ocid="expenses.dialog">
+            <DialogHeader>
+              <DialogTitle>Add Financial Record</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 mt-2">
+              <div className="space-y-1">
+                <Label>Type</Label>
+                <Select
+                  value={form.type}
+                  onValueChange={(v) =>
+                    setForm((f) => ({
+                      ...f,
+                      type: v as "income" | "expense",
+                    }))
+                  }
+                >
+                  <SelectTrigger data-ocid="expenses.add.select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="income">Income</SelectItem>
+                    <SelectItem value="expense">Expense</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Category</Label>
+                <Input
+                  data-ocid="expenses.add.input"
+                  placeholder="e.g. Salaries, Fees Collected, Utilities"
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, category: e.target.value }))
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Description</Label>
+                <Input
+                  placeholder="Optional details"
+                  value={form.description}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, description: e.target.value }))
+                  }
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <Label>Student *</Label>
-                  <Select
-                    value={addForm.studentId}
-                    onValueChange={(v) =>
-                      setAddForm((f) => ({ ...f, studentId: v }))
-                    }
-                  >
-                    <SelectTrigger data-ocid="fee_report.add_student_select">
-                      <SelectValue placeholder="Select student" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {students.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name} — Class {s.class}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Amount */}
-                <div className="space-y-1">
-                  <Label>Amount (₹) *</Label>
+                  <Label>Amount (₹)</Label>
                   <Input
                     type="number"
-                    min={0}
-                    placeholder="e.g. 5000"
-                    value={addForm.amount}
+                    min="0"
+                    placeholder="0"
+                    value={form.amount}
                     onChange={(e) =>
-                      setAddForm((f) => ({ ...f, amount: e.target.value }))
+                      setForm((f) => ({ ...f, amount: e.target.value }))
                     }
-                    data-ocid="fee_report.add_amount_input"
                   />
                 </div>
-
-                {/* Date */}
                 <div className="space-y-1">
-                  <Label>Date *</Label>
+                  <Label>Date</Label>
                   <Input
                     type="date"
-                    value={addForm.date}
+                    value={form.date}
                     onChange={(e) =>
-                      setAddForm((f) => ({ ...f, date: e.target.value }))
+                      setForm((f) => ({ ...f, date: e.target.value }))
                     }
-                    data-ocid="fee_report.add_date_input"
-                  />
-                </div>
-
-                {/* Status */}
-                <div className="space-y-1">
-                  <Label>Status</Label>
-                  <Select
-                    value={addForm.status}
-                    onValueChange={(v) =>
-                      setAddForm((f) => ({ ...f, status: v }))
-                    }
-                  >
-                    <SelectTrigger data-ocid="fee_report.add_status_select">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="paid">Paid</SelectItem>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="partial">Partial</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Payment Method */}
-                <div className="space-y-1">
-                  <Label>Payment Method</Label>
-                  <Input
-                    placeholder="e.g. Cash, Online, Cheque"
-                    value={addForm.method}
-                    onChange={(e) =>
-                      setAddForm((f) => ({ ...f, method: e.target.value }))
-                    }
-                    data-ocid="fee_report.add_method_input"
-                  />
-                </div>
-
-                {/* Description */}
-                <div className="space-y-1">
-                  <Label>Description</Label>
-                  <Input
-                    placeholder="e.g. Term 1 Fees"
-                    value={addForm.description}
-                    onChange={(e) =>
-                      setAddForm((f) => ({
-                        ...f,
-                        description: e.target.value,
-                      }))
-                    }
-                    data-ocid="fee_report.add_description_input"
-                  />
-                </div>
-
-                {/* Receipt Number */}
-                <div className="space-y-1">
-                  <Label>Receipt Number (optional)</Label>
-                  <Input
-                    placeholder="e.g. RPS-2026-001"
-                    value={addForm.receiptNumber}
-                    onChange={(e) =>
-                      setAddForm((f) => ({
-                        ...f,
-                        receiptNumber: e.target.value,
-                      }))
-                    }
-                    data-ocid="fee_report.add_receipt_input"
                   />
                 </div>
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setAddOpen(false)}
-                  data-ocid="fee_report.add_cancel_button"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleAddFee}
-                  data-ocid="fee_report.add_submit_button"
-                >
-                  Save Record
-                </Button>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <Label>Receipt No</Label>
+                  <Input
+                    data-ocid="expenses.add.receipt_input"
+                    placeholder="e.g. RCP-001"
+                    value={form.receiptNo}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, receiptNo: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Voucher Number</Label>
+                  <Input
+                    data-ocid="expenses.add.voucher_input"
+                    placeholder="e.g. VCH-001"
+                    value={form.voucherNumber}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, voucherNumber: e.target.value }))
+                    }
+                  />
+                </div>
               </div>
-            </DialogContent>
-          </Dialog>
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <Button
+                variant="outline"
+                data-ocid="expenses.add.cancel_button"
+                onClick={() => setAddOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                data-ocid="expenses.add.submit_button"
+                onClick={handleAdd}
+              >
+                Add Record
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="rounded-lg border bg-card p-4 space-y-1">
+          <p className="text-xs text-muted-foreground">This Month Income</p>
+          <p className="text-xl font-bold text-green-600">
+            ₹{summary.monthIncome.toLocaleString("en-IN")}
+          </p>
+        </div>
+        <div className="rounded-lg border bg-card p-4 space-y-1">
+          <p className="text-xs text-muted-foreground">This Month Expenses</p>
+          <p className="text-xl font-bold text-red-600">
+            ₹{summary.monthExpense.toLocaleString("en-IN")}
+          </p>
+        </div>
+        <div className="rounded-lg border bg-card p-4 space-y-1">
+          <p className="text-xs text-muted-foreground">This Month Net</p>
+          <p
+            className={`text-xl font-bold ${summary.monthNet >= 0 ? "text-green-600" : "text-red-600"}`}
+          >
+            ₹{summary.monthNet.toLocaleString("en-IN")}
+          </p>
+        </div>
+        <div className="rounded-lg border bg-card p-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Year-to-Date Net</p>
+          <p
+            className={`text-xl font-bold ${summary.yearNet >= 0 ? "text-green-600" : "text-red-600"}`}
+          >
+            ₹{summary.yearNet.toLocaleString("en-IN")}
+          </p>
         </div>
       </div>
 
-      {/* Table with pagination */}
-      <div
-        className="bg-card border border-border rounded-lg overflow-hidden"
-        data-ocid="fee_report.table"
-      >
-        <Table>
+      {/* Filter Bar */}
+      <div className="flex flex-wrap gap-3 items-end">
+        <div className="space-y-1">
+          <Label className="text-xs">Month</Label>
+          <Input
+            data-ocid="expenses.filter.input"
+            type="month"
+            value={filterMonth}
+            onChange={(e) => setFilterMonth(e.target.value)}
+            className="w-40"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Type</Label>
+          <Select
+            value={filterType}
+            onValueChange={(v) =>
+              setFilterType(v as "all" | "income" | "expense")
+            }
+          >
+            <SelectTrigger data-ocid="expenses.filter.select" className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              <SelectItem value="income">Income</SelectItem>
+              <SelectItem value="expense">Expense</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Category</Label>
+          <Input
+            placeholder="Search category..."
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            className="w-44"
+          />
+        </div>
+      </div>
+
+      {/* Records Table */}
+      <div className="rounded-lg border overflow-hidden">
+        <Table data-ocid="expenses.table">
           <TableHeader>
             <TableRow>
-              <TableHead>Student Name</TableHead>
-              <TableHead>Class</TableHead>
-              <TableHead>Amount (₹)</TableHead>
               <TableHead>Date</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Method</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Category</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead>Receipt No.</TableHead>
-              <TableHead>Actions</TableHead>
+              <TableHead>Receipt No</TableHead>
+              <TableHead>Voucher No</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right">Delete</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {pagedFees.length === 0 ? (
+            {filtered.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={9}
-                  className="text-center text-muted-foreground py-10"
-                  data-ocid="fee_report.empty_state"
+                  colSpan={8}
+                  data-ocid="expenses.empty_state"
+                  className="text-center py-10 text-muted-foreground"
                 >
-                  No fee records found for the selected filters
+                  No records found. Add your first income or expense.
                 </TableCell>
               </TableRow>
             ) : (
-              pagedFees.map((f, idx) => (
-                <TableRow key={f.id} data-ocid={`fee_report.item.${idx + 1}`}>
-                  <TableCell className="font-medium">{f.studentName}</TableCell>
+              filtered.map((r, idx) => (
+                <TableRow key={r.id} data-ocid={`expenses.item.${idx + 1}`}>
+                  <TableCell className="text-sm">{r.date}</TableCell>
                   <TableCell>
-                    <Badge variant="outline">{f.studentClass}</Badge>
-                  </TableCell>
-                  <TableCell className="font-mono">
-                    ₹{f.amount.toLocaleString("en-IN")}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {f.date ? formatDate(f.date) : "—"}
-                  </TableCell>
-                  <TableCell>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium capitalize ${statusColors[f.status] ?? ""}`}
+                    <Badge
+                      variant={r.type === "income" ? "default" : "destructive"}
+                      className={
+                        r.type === "income"
+                          ? "bg-green-100 text-green-800 hover:bg-green-100"
+                          : ""
+                      }
                     >
-                      {f.status}
-                    </span>
+                      {r.type === "income" ? "Income" : "Expense"}
+                    </Badge>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {f.method || "—"}
+                  <TableCell className="text-sm">{r.category}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    <div className="flex items-center gap-1">
+                      {r.description || "—"}
+                      {r.sourceType === "fee" && (
+                        <Badge className="text-xs px-1 py-0 bg-blue-100 text-blue-700 hover:bg-blue-100">
+                          Fee
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
-                  <TableCell className="text-muted-foreground max-w-[180px] truncate">
-                    {f.description}
+                  <TableCell className="text-sm text-muted-foreground">
+                    {r.receiptNo || "—"}
                   </TableCell>
-                  <TableCell className="text-muted-foreground font-mono text-xs">
-                    {f.receiptNumber ?? "—"}
+                  <TableCell className="text-sm text-muted-foreground">
+                    {r.voucherNumber || "—"}
                   </TableCell>
-                  <TableCell>
-                    {deleteConfirmId === f.id ? (
-                      <div className="flex items-center gap-1">
+                  <TableCell
+                    className={`text-right font-semibold ${r.type === "income" ? "text-green-600" : "text-red-600"}`}
+                  >
+                    ₹{r.amount.toLocaleString("en-IN")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {deleteConfirmId === r.id ? (
+                      <div className="flex justify-end gap-1">
                         <Button
                           size="sm"
                           variant="destructive"
-                          className="h-7 text-xs px-2"
-                          onClick={() => handleDeleteFee(f.id)}
-                          data-ocid={`fee_report.delete_button.${idx + 1}`}
+                          data-ocid={`expenses.delete_button.${idx + 1}`}
+                          onClick={() => handleDelete(r.id)}
                         >
                           Confirm
                         </Button>
                         <Button
                           size="sm"
-                          variant="ghost"
-                          className="h-7 text-xs px-2"
+                          variant="outline"
+                          data-ocid={`expenses.cancel_button.${idx + 1}`}
                           onClick={() => setDeleteConfirmId(null)}
-                          data-ocid={`fee_report.cancel_button.${idx + 1}`}
                         >
                           Cancel
                         </Button>
                       </div>
                     ) : (
                       <Button
+                        size="sm"
                         variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        onClick={() => setDeleteConfirmId(f.id)}
-                        data-ocid={`fee_report.delete_button.${idx + 1}`}
+                        data-ocid={`expenses.delete_button.${idx + 1}`}
+                        onClick={() => setDeleteConfirmId(r.id)}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4 text-red-500" />
                       </Button>
                     )}
                   </TableCell>
@@ -5272,8 +4491,1475 @@ function FeeReport() {
             )}
           </TableBody>
         </Table>
-        <TablePagination pagination={feePagination} />
       </div>
+
+      {/* Download Audit Reports */}
+      <div className="rounded-lg border bg-card p-5 space-y-4">
+        <div>
+          <h3 className="font-semibold text-base">Download Audit Reports</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Generate printable PDF reports for any month or year
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-4 items-end">
+          <div className="space-y-1">
+            <Label className="text-xs">Month (for Monthly Report)</Label>
+            <Input
+              type="month"
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(e.target.value)}
+              className="w-44"
+            />
+          </div>
+          <Button
+            variant="outline"
+            data-ocid="expenses.monthly.button"
+            onClick={handleDownloadMonthly}
+          >
+            <Download className="w-4 h-4 mr-2" />
+            Download Monthly Report
+          </Button>
+        </div>
+        <div className="flex flex-wrap gap-4 items-end">
+          <div className="space-y-1">
+            <Label className="text-xs">Year (for Yearly Report)</Label>
+            <Input
+              type="number"
+              min="2020"
+              max="2099"
+              value={reportYear}
+              onChange={(e) => setReportYear(e.target.value)}
+              className="w-32"
+            />
+          </div>
+          <Button
+            variant="outline"
+            data-ocid="expenses.yearly.button"
+            onClick={handleDownloadYearly}
+          >
+            <Download className="w-4 h-4 mr-2" />
+            Download Yearly Report
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Hall Ticket Designer (Principal Only)
+// ============================================================
+function HallTicketDesigner() {
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const principalProfile = getPrincipalProfile();
+  const logoSrc =
+    principalProfile.institutionLogo ||
+    "/assets/generated/rahmaniyya-logo-transparent.dim_300x300.png";
+
+  const defaultDesign: HallTicketDesign = {
+    institutionName:
+      principalProfile.institutionName || "Rahmaniyya Public School",
+    tagline: "Knowledge • Discipline • Excellence",
+    headerBg: "#1a5276",
+    borderStyle: "solid",
+    examName: "First Term Examination",
+    examYear: new Date().getFullYear().toString(),
+    showLogo: true,
+    showPrincipalSign: true,
+    showClassTeacherSign: true,
+    subjects: [
+      { id: "s1", name: "Malayalam", date: "", time: "9:00 AM – 11:30 AM" },
+      { id: "s2", name: "English", date: "", time: "9:00 AM – 11:30 AM" },
+      { id: "s3", name: "Mathematics", date: "", time: "9:00 AM – 11:30 AM" },
+    ],
+  };
+
+  const [design, setDesign] = useState<HallTicketDesign>(() => {
+    try {
+      const saved = getHallTicketDesign();
+      return saved?.institutionName ? saved : defaultDesign;
+    } catch {
+      return defaultDesign;
+    }
+  });
+
+  const subjects = design.subjects;
+
+  const setSubjects = (arr: HallTicketSubject[]) => {
+    setDesign((d) => ({ ...d, subjects: arr }));
+  };
+  const addSubject = () => {
+    setSubjects([
+      ...subjects,
+      { id: `s${Date.now()}`, name: "", date: "", time: "" },
+    ]);
+  };
+
+  const removeSubject = (idx: number) => {
+    setSubjects(subjects.filter((_, i) => i !== idx));
+  };
+
+  const updateSubject = (
+    idx: number,
+    field: keyof HallTicketSubject,
+    val: string,
+  ) => {
+    setSubjects(
+      subjects.map((s, i) => (i === idx ? { ...s, [field]: val } : s)),
+    );
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      saveHallTicketDesign(design);
+      await saveHallTicketDesignToBackend(design);
+      setSaved(true);
+      toast.success("Hall ticket design saved!");
+      setTimeout(() => setSaved(false), 3000);
+    } catch (_e) {
+      setError("Failed to save design. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (error) {
+    return (
+      <div className="p-8 text-center" data-ocid="hall-ticket.error_state">
+        <p className="text-destructive mb-4">{error}</p>
+        <Button onClick={() => setError(null)}>Try Again</Button>
+      </div>
+    );
+  }
+
+  const ticketBorderColor = design.headerBg;
+  const ticketBorder =
+    design.borderStyle === "double"
+      ? `6px double ${ticketBorderColor}`
+      : design.borderStyle === "dotted"
+        ? `3px dotted ${ticketBorderColor}`
+        : `3px solid ${ticketBorderColor}`;
+
+  return (
+    <div className="space-y-6" data-ocid="hall-ticket.panel">
+      <div className="flex items-center justify-between">
+        <h2 className="text-2xl font-bold">Hall Ticket Designer</h2>
+        <Button
+          onClick={handleSave}
+          disabled={saving}
+          data-ocid="hall-ticket.save_button"
+          className="gap-2"
+        >
+          {saving ? (
+            "Saving…"
+          ) : saved ? (
+            <>
+              <Check className="w-4 h-4" /> Saved
+            </>
+          ) : (
+            "Save Design"
+          )}
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Design Controls */}
+        <div className="space-y-4 bg-card border border-border rounded-xl p-5">
+          <h3 className="font-semibold text-lg">Design Settings</h3>
+
+          <div className="space-y-2">
+            <Label>Institution Name</Label>
+            <Input
+              value={design.institutionName}
+              onChange={(e) =>
+                setDesign((d) => ({ ...d, institutionName: e.target.value }))
+              }
+              data-ocid="hall-ticket.input"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Tagline / Sub-heading</Label>
+            <Input
+              value={design.tagline}
+              onChange={(e) =>
+                setDesign((d) => ({ ...d, tagline: e.target.value }))
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>Exam Name</Label>
+              <Input
+                value={design.examName}
+                onChange={(e) =>
+                  setDesign((d) => ({ ...d, examName: e.target.value }))
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Year</Label>
+              <Input
+                value={design.examYear}
+                onChange={(e) =>
+                  setDesign((d) => ({ ...d, examYear: e.target.value }))
+                }
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>Header Color</Label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={design.headerBg}
+                  onChange={(e) =>
+                    setDesign((d) => ({ ...d, headerBg: e.target.value }))
+                  }
+                  className="w-10 h-10 rounded cursor-pointer border border-border"
+                />
+                <Input
+                  value={design.headerBg}
+                  onChange={(e) =>
+                    setDesign((d) => ({ ...d, headerBg: e.target.value }))
+                  }
+                  className="font-mono text-sm"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Border Style</Label>
+              <Select
+                value={design.borderStyle}
+                onValueChange={(v) =>
+                  setDesign((d) => ({
+                    ...d,
+                    borderStyle: v as "solid" | "double" | "dotted",
+                  }))
+                }
+              >
+                <SelectTrigger data-ocid="hall-ticket.select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="solid">Solid</SelectItem>
+                  <SelectItem value="double">Double</SelectItem>
+                  <SelectItem value="dotted">Dotted</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="flex gap-6">
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={design.showLogo}
+                onCheckedChange={(v) =>
+                  setDesign((d) => ({ ...d, showLogo: v }))
+                }
+                data-ocid="hall-ticket.switch"
+              />
+              <Label>Show Logo</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={design.showPrincipalSign}
+                onCheckedChange={(v) =>
+                  setDesign((d) => ({ ...d, showPrincipalSign: v }))
+                }
+              />
+              <Label>Principal Sign</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={design.showClassTeacherSign}
+                onCheckedChange={(v) =>
+                  setDesign((d) => ({ ...d, showClassTeacherSign: v }))
+                }
+              />
+              <Label>Class Teacher Sign</Label>
+            </div>
+          </div>
+
+          {/* Subject Schedule */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>Subject Schedule</Label>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={addSubject}
+                data-ocid="hall-ticket.primary_button"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1" /> Add Subject
+              </Button>
+            </div>
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {subjects.map((s, idx) => (
+                <div
+                  key={s.id}
+                  className="flex gap-2 items-start"
+                  data-ocid={`hall-ticket.item.${idx + 1}`}
+                >
+                  <Input
+                    placeholder="Subject"
+                    value={s.name}
+                    onChange={(e) => updateSubject(idx, "name", e.target.value)}
+                    className="flex-1 text-sm"
+                  />
+                  <Input
+                    placeholder="Date"
+                    value={s.date}
+                    onChange={(e) => updateSubject(idx, "date", e.target.value)}
+                    className="w-28 text-sm"
+                  />
+                  <Input
+                    placeholder="Time"
+                    value={s.time}
+                    onChange={(e) => updateSubject(idx, "time", e.target.value)}
+                    className="w-36 text-sm"
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => removeSubject(idx)}
+                    className="shrink-0 text-destructive hover:text-destructive"
+                    data-ocid={`hall-ticket.delete_button.${idx + 1}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Live Preview */}
+        <div className="space-y-3">
+          <h3 className="font-semibold text-lg">Live Preview</h3>
+          <div
+            className="bg-white rounded-lg overflow-hidden shadow-lg"
+            style={{
+              border: ticketBorder,
+              fontFamily: "'Times New Roman', Times, serif",
+              color: "#111",
+            }}
+          >
+            {/* Header */}
+            <div
+              className="px-5 py-4 flex items-center gap-4"
+              style={{ backgroundColor: design.headerBg }}
+            >
+              {design.showLogo && (
+                <img
+                  src={logoSrc}
+                  alt="Logo"
+                  className="w-14 h-14 object-contain rounded"
+                  style={{ background: "rgba(255,255,255,0.15)", padding: 3 }}
+                />
+              )}
+              <div className="flex-1 text-center">
+                <h1 className="text-lg font-bold" style={{ color: "white" }}>
+                  {design.institutionName}
+                </h1>
+                {design.tagline && (
+                  <p
+                    className="text-xs mt-0.5"
+                    style={{ color: "rgba(255,255,255,0.85)" }}
+                  >
+                    {design.tagline}
+                  </p>
+                )}
+              </div>
+              {design.showLogo && <div className="w-14 shrink-0" />}
+            </div>
+            <div
+              className="text-center py-2"
+              style={{
+                backgroundColor: `${design.headerBg}22`,
+                borderBottom: `2px solid ${design.headerBg}44`,
+              }}
+            >
+              <p
+                className="text-sm font-bold tracking-widest uppercase"
+                style={{ color: design.headerBg }}
+              >
+                Hall Ticket
+              </p>
+              <p className="text-xs font-medium text-gray-600">
+                {design.examName} — {design.examYear}
+              </p>
+            </div>
+            <div className="px-5 py-3">
+              <div className="border border-gray-200 rounded p-2 mb-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                <div>
+                  <span className="text-gray-500">Student:</span>{" "}
+                  <span className="font-semibold">Sample Student</span>
+                </div>
+                <div>
+                  <span className="text-gray-500">Class:</span>{" "}
+                  <span className="font-semibold">5th</span>
+                </div>
+                <div>
+                  <span className="text-gray-500">Roll No:</span>{" "}
+                  <span className="font-semibold">01</span>
+                </div>
+              </div>
+              {subjects.length > 0 && (
+                <table className="w-full text-xs border-collapse mb-2">
+                  <thead>
+                    <tr style={{ backgroundColor: `${design.headerBg}22` }}>
+                      <th className="border border-gray-200 px-2 py-1 text-left">
+                        Subject
+                      </th>
+                      <th className="border border-gray-200 px-2 py-1">Date</th>
+                      <th className="border border-gray-200 px-2 py-1">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {subjects.map((s, i) => (
+                      <tr
+                        key={
+                          s.name ? `preview-${s.name}` : `preview-empty-${i}`
+                        }
+                      >
+                        <td className="border border-gray-200 px-2 py-1">
+                          {s.name || "—"}
+                        </td>
+                        <td className="border border-gray-200 px-2 py-1 text-center">
+                          {s.date || "—"}
+                        </td>
+                        <td className="border border-gray-200 px-2 py-1 text-center">
+                          {s.time || "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {(design.showPrincipalSign || design.showClassTeacherSign) && (
+                <div className="flex justify-between mt-3 pt-2 border-t border-gray-200 text-xs text-gray-500">
+                  <div className="text-center">
+                    <div className="border-t border-gray-400 w-24 mx-auto mt-4 mb-0.5" />
+                    Invigilator
+                  </div>
+                  {design.showClassTeacherSign && (
+                    <div className="text-center">
+                      <div className="border-t border-gray-400 w-24 mx-auto mt-4 mb-0.5" />
+                      Class Teacher
+                    </div>
+                  )}
+                  {design.showPrincipalSign && (
+                    <div className="text-center">
+                      <div className="border-t border-gray-400 w-24 mx-auto mt-4 mb-0.5" />
+                      Principal
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Fee Reports (Principal)
+// ============================================================
+function FeeReports() {
+  const [error, setError] = useState<string | null>(null);
+  const [classFilter, setClassFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [period, setPeriod] = useState<
+    "daily" | "weekly" | "monthly" | "yearly"
+  >("monthly");
+
+  const [allFees, setAllFees] = useState<FeeRecord[]>([]);
+  const [allStudents, setAllStudents] = useState<Student[]>([]);
+  useEffect(() => {
+    try {
+      setAllFees(getFees());
+    } catch {
+      setAllFees([]);
+    }
+    try {
+      setAllStudents(getStudents());
+    } catch {
+      setAllStudents([]);
+    }
+  }, []);
+
+  const studentMap = useMemo(() => {
+    const m: Record<string, Student> = {};
+    for (const s of allStudents) m[s.id] = s;
+    return m;
+  }, [allStudents]);
+  const classes = useMemo(() => {
+    const c = new Set(allStudents.map((s) => s.class));
+    return Array.from(c).sort();
+  }, [allStudents]);
+  const filtered = useMemo(() => {
+    return allFees.filter((f) => {
+      const student = studentMap[f.studentId];
+      const matchClass =
+        classFilter === "all" || student?.class === classFilter;
+      const matchStatus = statusFilter === "all" || f.status === statusFilter;
+      return matchClass && matchStatus;
+    });
+  }, [allFees, studentMap, classFilter, statusFilter]);
+  const periodFiltered = useMemo(() => {
+    const now = new Date();
+    return filtered.filter((f) => {
+      if (!f.date) return true;
+      const d = new Date(f.date);
+      if (period === "daily") {
+        return d.toDateString() === now.toDateString();
+      }
+      if (period === "weekly") {
+        const weekAgo = new Date(now);
+        weekAgo.setDate(weekAgo.getDate() - 7);
+        return d >= weekAgo;
+      }
+      if (period === "monthly") {
+        return (
+          d.getMonth() === now.getMonth() &&
+          d.getFullYear() === now.getFullYear()
+        );
+      }
+      if (period === "yearly") {
+        return d.getFullYear() === now.getFullYear();
+      }
+      return true;
+    });
+  }, [filtered, period]);
+
+  const totalCollected = periodFiltered
+    .filter((f) => f.status === "paid")
+    .reduce((a, f) => a + f.amount, 0);
+  const totalPending = periodFiltered
+    .filter((f) => f.status === "pending")
+    .reduce((a, f) => a + f.amount, 0);
+
+  const now = new Date();
+  const downloadCSV = () => {
+    const rows = [
+      ["Student Name", "Class", "Amount", "Status", "Receipt No", "Date"],
+      ...filtered.map((f) => {
+        const s = studentMap[f.studentId];
+        return [
+          s?.name ?? "Unknown",
+          s?.class ?? "—",
+          f.amount.toString(),
+          f.status,
+          f.receiptNumber ?? "",
+          f.date,
+        ];
+      }),
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${c}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "fee_report.csv";
+    a.click();
+  };
+
+  const downloadPDF = () => {
+    const content = `
+      <html><head><title>Fee Report</title>
+      <style>
+        body { font-family: Arial, sans-serif; font-size: 12px; }
+        h1 { text-align: center; color: #1a5276; }
+        table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+        th { background: #1a5276; color: white; padding: 8px; text-align: left; }
+        td { padding: 6px 8px; border-bottom: 1px solid #ddd; }
+        tr:nth-child(even) td { background: #f5f5f5; }
+        .summary { display: flex; gap: 24px; margin: 12px 0; }
+        .summary div { padding: 8px 16px; border-radius: 6px; background: #eef; }
+      </style></head><body>
+      <h1>Fee Report — ${now.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h1>
+      <div class="summary">
+        <div>Total Collected: ₹${totalCollected.toLocaleString()}</div>
+        <div>Total Pending: ₹${totalPending.toLocaleString()}</div>
+        <div>Records: ${periodFiltered.length}</div>
+      </div>
+      <table>
+        <thead><tr><th>Student Name</th><th>Class</th><th>Amount</th><th>Status</th><th>Receipt No</th><th>Date</th></tr></thead>
+        <tbody>${filtered
+          .map((f) => {
+            const s = studentMap[f.studentId];
+            return `<tr><td>${s?.name ?? "Unknown"}</td><td>${s?.class ?? "—"}</td><td>₹${f.amount}</td><td>${f.status}</td><td>${f.receiptNumber ?? "—"}</td><td>${f.date}</td></tr>`;
+          })
+          .join("")}</tbody>
+      </table>
+      </body></html>
+    `;
+    const win = window.open("", "_blank");
+    if (win) {
+      win.document.write(content);
+      win.document.close();
+      win.print();
+    }
+  };
+
+  if (error) {
+    return (
+      <div className="p-8 text-center" data-ocid="fee-reports.error_state">
+        <p className="text-destructive mb-4">{error}</p>
+        <Button onClick={() => setError(null)}>Try Again</Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6" data-ocid="fee-reports.panel">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h2 className="text-2xl font-bold">Fee Reports</h2>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={downloadCSV}
+            data-ocid="fee-reports.secondary_button"
+          >
+            <Download className="w-4 h-4 mr-1.5" /> CSV
+          </Button>
+          <Button
+            size="sm"
+            onClick={downloadPDF}
+            data-ocid="fee-reports.primary_button"
+          >
+            <Printer className="w-4 h-4 mr-1.5" /> PDF
+          </Button>
+        </div>
+      </div>
+
+      {/* Period tabs */}
+      <Tabs value={period} onValueChange={(v) => setPeriod(v as typeof period)}>
+        <TabsList data-ocid="fee-reports.tab">
+          <TabsTrigger value="daily">Daily</TabsTrigger>
+          <TabsTrigger value="weekly">Weekly</TabsTrigger>
+          <TabsTrigger value="monthly">Monthly</TabsTrigger>
+          <TabsTrigger value="yearly">Yearly</TabsTrigger>
+        </TabsList>
+        <TabsContent value="daily">
+          <div className="grid grid-cols-3 gap-4 mb-4">
+            <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-lg p-4">
+              <p className="text-xs text-green-600 dark:text-green-400 mb-1">
+                Collected
+              </p>
+              <p className="text-xl font-bold text-green-700 dark:text-green-300">
+                ₹{totalCollected.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4">
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mb-1">
+                Pending
+              </p>
+              <p className="text-xl font-bold text-yellow-700 dark:text-yellow-300">
+                ₹{totalPending.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+              <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">
+                Records
+              </p>
+              <p className="text-xl font-bold text-blue-700 dark:text-blue-300">
+                {periodFiltered.length}
+              </p>
+            </div>
+          </div>
+        </TabsContent>
+        <TabsContent value="weekly">
+          <div className="grid grid-cols-3 gap-4 mb-4">
+            <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-lg p-4">
+              <p className="text-xs text-green-600 dark:text-green-400 mb-1">
+                Collected
+              </p>
+              <p className="text-xl font-bold text-green-700 dark:text-green-300">
+                ₹{totalCollected.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4">
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mb-1">
+                Pending
+              </p>
+              <p className="text-xl font-bold text-yellow-700 dark:text-yellow-300">
+                ₹{totalPending.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+              <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">
+                Records
+              </p>
+              <p className="text-xl font-bold text-blue-700 dark:text-blue-300">
+                {periodFiltered.length}
+              </p>
+            </div>
+          </div>
+        </TabsContent>
+        <TabsContent value="monthly">
+          <div className="grid grid-cols-3 gap-4 mb-4">
+            <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-lg p-4">
+              <p className="text-xs text-green-600 dark:text-green-400 mb-1">
+                Collected
+              </p>
+              <p className="text-xl font-bold text-green-700 dark:text-green-300">
+                ₹{totalCollected.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4">
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mb-1">
+                Pending
+              </p>
+              <p className="text-xl font-bold text-yellow-700 dark:text-yellow-300">
+                ₹{totalPending.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+              <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">
+                Records
+              </p>
+              <p className="text-xl font-bold text-blue-700 dark:text-blue-300">
+                {periodFiltered.length}
+              </p>
+            </div>
+          </div>
+        </TabsContent>
+        <TabsContent value="yearly">
+          <div className="grid grid-cols-3 gap-4 mb-4">
+            <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-lg p-4">
+              <p className="text-xs text-green-600 dark:text-green-400 mb-1">
+                Collected
+              </p>
+              <p className="text-xl font-bold text-green-700 dark:text-green-300">
+                ₹{totalCollected.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4">
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mb-1">
+                Pending
+              </p>
+              <p className="text-xl font-bold text-yellow-700 dark:text-yellow-300">
+                ₹{totalPending.toLocaleString()}
+              </p>
+            </div>
+            <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+              <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">
+                Records
+              </p>
+              <p className="text-xl font-bold text-blue-700 dark:text-blue-300">
+                {periodFiltered.length}
+              </p>
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Filters */}
+      <div className="flex gap-3 flex-wrap">
+        <Select value={classFilter} onValueChange={setClassFilter}>
+          <SelectTrigger className="w-36" data-ocid="fee-reports.select">
+            <SelectValue placeholder="All Classes" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Classes</SelectItem>
+            {classes.map((c) => (
+              <SelectItem key={c} value={c}>
+                {c}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-36">
+            <SelectValue placeholder="All Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="paid">Paid</SelectItem>
+            <SelectItem value="pending">Pending</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Table */}
+      <div className="rounded-xl border border-border overflow-hidden">
+        <Table data-ocid="fee-reports.table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>#</TableHead>
+              <TableHead>Student Name</TableHead>
+              <TableHead>Class</TableHead>
+              <TableHead>Amount</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Receipt No</TableHead>
+              <TableHead>Date</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filtered.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={7}
+                  className="text-center py-8 text-muted-foreground"
+                  data-ocid="fee-reports.empty_state"
+                >
+                  No fee records found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              filtered.map((f, idx) => {
+                const s = studentMap[f.studentId];
+                return (
+                  <TableRow key={f.id} data-ocid={`fee-reports.row.${idx + 1}`}>
+                    <TableCell className="text-muted-foreground">
+                      {idx + 1}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {s?.name ?? "Unknown"}
+                    </TableCell>
+                    <TableCell>{s?.class ?? "—"}</TableCell>
+                    <TableCell>₹{f.amount.toLocaleString()}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={f.status === "paid" ? "default" : "secondary"}
+                      >
+                        {f.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{f.receiptNumber || "—"}</TableCell>
+                    <TableCell>{f.date ? formatDate(f.date) : "—"}</TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Send Message to Parents (Principal)
+// ============================================================
+const MESSAGE_TEMPLATES: Record<string, string> = {
+  "Fee Reminder":
+    "Dear Parent of {studentName} (Class {class}), this is a reminder that the school fee is {feeStatus}. Amount: ₹{feeAmount}. Please clear the dues at the earliest. Regards, School Management.",
+  "Results Update":
+    "Dear Parent of {studentName} (Class {class}), your child's result for {examName}: Total Marks {totalMarks}, Percentage {percentage}%, Class Rank {rank}. Regards, School Management.",
+  "Fee Status":
+    "Dear Parent of {studentName} (Class {class}), current fee status: {feeStatus}, Amount: ₹{feeAmount}. Regards, School Management.",
+  "Exam Notice":
+    "Dear Parent of {studentName} (Class {class}), the upcoming examination schedule has been announced. Please ensure your child is well-prepared. Regards, School Management.",
+  "General Announcement":
+    "Dear Parent of {studentName} (Class {class}), we have an important announcement from the school. Please check the school notice board for details. Regards, School Management.",
+  Custom: "",
+};
+
+function SendMessageToParents() {
+  const [error, setError] = useState<string | null>(null);
+  const [classFilter, setClassFilter] = useState("all");
+  const [template, setTemplate] = useState("Fee Reminder");
+  const [customMessage, setCustomMessage] = useState(
+    MESSAGE_TEMPLATES["Fee Reminder"],
+  );
+
+  const [allStudents, setAllStudents] = useState<Student[]>([]);
+  const [allFees, setAllFees] = useState<FeeRecord[]>([]);
+  const [allResults, setAllResults] = useState<ExamResult[]>([]);
+
+  useEffect(() => {
+    try {
+      setAllStudents(getStudents());
+    } catch {
+      setAllStudents([]);
+    }
+    try {
+      setAllFees(getFees());
+    } catch {
+      setAllFees([]);
+    }
+    try {
+      setAllResults(getResults());
+    } catch {
+      setAllResults([]);
+    }
+  }, []);
+
+  // Build per-student fee lookup (latest record)
+  const feeMap = useMemo(() => {
+    const map: Record<string, FeeRecord> = {};
+    for (const f of allFees) {
+      const existing = map[f.studentId];
+      if (!existing || new Date(f.date) >= new Date(existing.date)) {
+        map[f.studentId] = f;
+      }
+    }
+    return map;
+  }, [allFees]);
+
+  // Build per-student result lookup (latest approved) + rank per class
+  const resultMap = useMemo(() => {
+    const map: Record<string, ExamResult> = {};
+    const approved = allResults.filter((r) => r.status === "approved");
+    for (const r of approved) {
+      const existing = map[r.studentId];
+      if (
+        !existing ||
+        new Date(r.submittedAt) >= new Date(existing.submittedAt)
+      ) {
+        map[r.studentId] = r;
+      }
+    }
+    return map;
+  }, [allResults]);
+
+  const rankMap = useMemo(() => {
+    // Group students by class, calculate rank by percentage in their latest exam
+    const byClass: Record<string, { studentId: string; pct: number }[]> = {};
+    for (const [sid, result] of Object.entries(resultMap)) {
+      const total = result.subjects.reduce((s, x) => s + x.marks, 0);
+      const max = result.subjects.reduce((s, x) => s + x.maxMarks, 0);
+      const pct = max > 0 ? (total / max) * 100 : 0;
+      if (!byClass[result.class]) byClass[result.class] = [];
+      byClass[result.class].push({ studentId: sid, pct });
+    }
+    const ranks: Record<string, number> = {};
+    for (const group of Object.values(byClass)) {
+      group.sort((a, b) => b.pct - a.pct);
+      group.forEach((item, i) => {
+        ranks[item.studentId] = i + 1;
+      });
+    }
+    return ranks;
+  }, [resultMap]);
+
+  const classes = useMemo(() => {
+    const c = new Set(allStudents.map((s) => s.class));
+    return Array.from(c).sort();
+  }, [allStudents]);
+  const filtered = useMemo(() => {
+    return classFilter === "all"
+      ? allStudents
+      : allStudents.filter((s) => s.class === classFilter);
+  }, [allStudents, classFilter]);
+
+  const buildMessage = (student: Student) => {
+    const fee = feeMap[student.id];
+    const result = resultMap[student.id];
+    const rank = rankMap[student.id];
+
+    const feeStatus = fee
+      ? fee.status.charAt(0).toUpperCase() + fee.status.slice(1)
+      : "N/A";
+    const feeAmount = fee ? fee.amount.toString() : "N/A";
+
+    let totalMarks = "N/A";
+    let percentage = "N/A";
+    let examName = "N/A";
+    if (result) {
+      const total = result.subjects.reduce((s, x) => s + x.marks, 0);
+      const max = result.subjects.reduce((s, x) => s + x.maxMarks, 0);
+      totalMarks = `${total}/${max}`;
+      percentage = max > 0 ? ((total / max) * 100).toFixed(1) : "N/A";
+      examName = result.examName;
+    }
+
+    return customMessage
+      .replace(/\{studentName\}/g, student.name)
+      .replace(/\{class\}/g, student.class)
+      .replace(/\{feeStatus\}/g, feeStatus)
+      .replace(/\{feeAmount\}/g, feeAmount)
+      .replace(/\{totalMarks\}/g, totalMarks)
+      .replace(/\{percentage\}/g, percentage)
+      .replace(/\{rank\}/g, rank ? rank.toString() : "N/A")
+      .replace(/\{examName\}/g, examName);
+  };
+
+  const openWhatsApp = (phone: string, message: string) => {
+    const cleaned = phone.replace(/\D/g, "");
+    const number = cleaned.startsWith("91") ? cleaned : `91${cleaned}`;
+    window.open(
+      `https://wa.me/${number}?text=${encodeURIComponent(message)}`,
+      "_blank",
+    );
+  };
+
+  const openSMS = (phone: string, message: string) => {
+    const cleaned = phone.replace(/\D/g, "");
+    const number = cleaned.startsWith("91") ? cleaned : `91${cleaned}`;
+    window.open(`sms:+${number}?body=${encodeURIComponent(message)}`, "_self");
+  };
+
+  const sendToAll = () => {
+    for (const student of filtered) {
+      if (student.parentPhone) {
+        openWhatsApp(student.parentPhone, buildMessage(student));
+      }
+    }
+  };
+
+  const sendSMSToAll = () => {
+    for (const student of filtered) {
+      if (student.parentPhone) {
+        openSMS(student.parentPhone, buildMessage(student));
+      }
+    }
+  };
+
+  if (error) {
+    return (
+      <div className="p-8 text-center" data-ocid="send-message.error_state">
+        <p className="text-destructive mb-4">{error}</p>
+        <Button onClick={() => setError(null)}>Try Again</Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6" data-ocid="send-message.panel">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h2 className="text-2xl font-bold">Send Message to Parents</h2>
+        <div className="flex gap-2 flex-wrap">
+          <Button
+            onClick={sendToAll}
+            className="gap-2 bg-green-600 hover:bg-green-700"
+            data-ocid="send-message.primary_button"
+          >
+            <Send className="w-4 h-4" />
+            WhatsApp to All {classFilter !== "all" ? `(${classFilter})` : ""}
+          </Button>
+          <Button
+            onClick={sendSMSToAll}
+            variant="outline"
+            className="gap-2 text-blue-700 border-blue-300 hover:bg-blue-50"
+            data-ocid="send-message.secondary_button"
+          >
+            <Phone className="w-4 h-4" />
+            SMS to All {classFilter !== "all" ? `(${classFilter})` : ""}
+          </Button>
+        </div>
+      </div>
+
+      {/* Template & Filter */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label>Message Template</Label>
+          <Select
+            value={template}
+            onValueChange={(v) => {
+              setTemplate(v);
+              if (v !== "Custom") setCustomMessage(MESSAGE_TEMPLATES[v] ?? "");
+            }}
+          >
+            <SelectTrigger data-ocid="send-message.select">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.keys(MESSAGE_TEMPLATES).map((t) => (
+                <SelectItem key={t} value={t}>
+                  {t}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Filter by Class</Label>
+          <Select value={classFilter} onValueChange={setClassFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="All Classes" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Classes</SelectItem>
+              {classes.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {c}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Message compose */}
+      <div className="space-y-2">
+        <Label>
+          Message (use {"{"}studentName{"}"} and {"{"}class{"}"} for
+          personalization)
+        </Label>
+        <Textarea
+          rows={4}
+          value={customMessage}
+          onChange={(e) => {
+            setCustomMessage(e.target.value);
+            setTemplate("Custom");
+          }}
+          className="font-mono text-sm"
+          data-ocid="send-message.textarea"
+          placeholder="Type your message here..."
+        />
+      </div>
+
+      {/* Student list */}
+      <div className="rounded-xl border border-border overflow-hidden">
+        <Table data-ocid="send-message.table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>#</TableHead>
+              <TableHead>Student Name</TableHead>
+              <TableHead>Class</TableHead>
+              <TableHead>Parent Phone</TableHead>
+              <TableHead>Message Preview</TableHead>
+              <TableHead>Action</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filtered.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="text-center py-8 text-muted-foreground"
+                  data-ocid="send-message.empty_state"
+                >
+                  No students found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              filtered.map((student, idx) => (
+                <TableRow
+                  key={student.id}
+                  data-ocid={`send-message.row.${idx + 1}`}
+                >
+                  <TableCell className="text-muted-foreground">
+                    {idx + 1}
+                  </TableCell>
+                  <TableCell className="font-medium">{student.name}</TableCell>
+                  <TableCell>{student.class}</TableCell>
+                  <TableCell>
+                    {student.parentPhone || (
+                      <span className="text-muted-foreground text-xs">
+                        No phone
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="max-w-[200px]">
+                    <span
+                      className="text-xs text-muted-foreground line-clamp-2"
+                      title={buildMessage(student)}
+                    >
+                      {buildMessage(student).slice(0, 80)}
+                      {buildMessage(student).length > 80 ? "…" : ""}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {student.parentPhone ? (
+                      <div className="flex gap-1.5 flex-wrap">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 text-green-700 border-green-300 hover:bg-green-50"
+                          onClick={() =>
+                            openWhatsApp(
+                              student.parentPhone,
+                              buildMessage(student),
+                            )
+                          }
+                          data-ocid={`send-message.secondary_button.${idx + 1}`}
+                        >
+                          <Send className="w-3 h-3" /> WhatsApp
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 text-blue-700 border-blue-300 hover:bg-blue-50"
+                          onClick={() =>
+                            openSMS(student.parentPhone, buildMessage(student))
+                          }
+                          data-ocid={`send-message.toggle.${idx + 1}`}
+                        >
+                          <Phone className="w-3 h-3" /> SMS
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Vehicle Fee Management (Principal — all students)
+// ============================================================
+function VehicleFeeManagement() {
+  const [students, setStudents] = useState<Student[]>(() => getStudents());
+  const [search, setSearch] = useState("");
+  const [classFilter, setClassFilter] = useState("all");
+  const [editStudent, setEditStudent] = useState<Student | null>(null);
+  const [vForm, setVForm] = useState<{
+    status: VehicleFeeRecord["status"];
+    amount: string;
+    receiptNo: string;
+  }>({ status: "Not Applicable", amount: "", receiptNo: "" });
+
+  const teachers = useMemo(() => getTeachers(), []);
+  const classes = useMemo(
+    () => Array.from(new Set(students.map((s) => s.class))).sort(),
+    [students],
+  );
+
+  const refresh = () => setStudents(getStudents());
+
+  const openEdit = (s: Student) => {
+    setEditStudent(s);
+    setVForm({
+      status: s.vehicleFee?.status ?? "Not Applicable",
+      amount: s.vehicleFee?.amount ?? "",
+      receiptNo: s.vehicleFee?.receiptNo ?? "",
+    });
+  };
+
+  const handleSave = () => {
+    if (!editStudent) return;
+    const record: VehicleFeeRecord = {
+      status: vForm.status,
+      amount: vForm.status === "Not Applicable" ? "" : vForm.amount,
+      receiptNo: vForm.status === "Paid" ? vForm.receiptNo : "",
+      updatedBy: "Principal",
+      updatedDate: new Date().toISOString().split("T")[0],
+    };
+    updateStudentVehicleFee(editStudent.id, record);
+    refresh();
+    setEditStudent(null);
+    toast.success(`Vehicle fee updated for ${editStudent.name}`);
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    return students.filter((s) => {
+      const matchClass = classFilter === "all" || s.class === classFilter;
+      const matchSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.rollNo.toLowerCase().includes(q);
+      return matchClass && matchSearch;
+    });
+  }, [students, classFilter, search]);
+
+  const vehicleStatusBadge = (status?: VehicleFeeRecord["status"]) => {
+    if (!status || status === "Not Applicable")
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground">
+          N/A
+        </span>
+      );
+    if (status === "Paid")
+      return (
+        <span className="badge-success inline-flex items-center px-2 py-0.5 rounded text-xs font-medium">
+          Paid
+        </span>
+      );
+    return (
+      <span className="badge-destructive inline-flex items-center px-2 py-0.5 rounded text-xs font-medium">
+        Unpaid
+      </span>
+    );
+  };
+
+  const getTeacherName = (tid: string) =>
+    teachers.find((t) => t.id === tid)?.name ?? tid;
+
+  return (
+    <div>
+      <h2 className="section-title">Vehicle Fee Management</h2>
+      <p className="section-subtitle">
+        Update transport/vehicle fee status for any student
+      </p>
+
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3 mb-4">
+        <Input
+          placeholder="Search student by name or roll no..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="max-w-xs"
+          data-ocid="vehicle_fee_mgmt.search_input"
+        />
+        <Select value={classFilter} onValueChange={setClassFilter}>
+          <SelectTrigger
+            className="w-36"
+            data-ocid="vehicle_fee_mgmt.class.select"
+          >
+            <SelectValue placeholder="All Classes" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Classes</SelectItem>
+            {classes.map((c) => (
+              <SelectItem key={c} value={c}>
+                {c}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="bg-card border border-border rounded-lg overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Student</TableHead>
+              <TableHead>Class</TableHead>
+              <TableHead>Roll No</TableHead>
+              <TableHead>Teacher</TableHead>
+              <TableHead>Vehicle Fee</TableHead>
+              <TableHead>Amount</TableHead>
+              <TableHead>Receipt No</TableHead>
+              <TableHead>Updated</TableHead>
+              <TableHead>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filtered.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={9}
+                  className="text-center text-muted-foreground py-8"
+                  data-ocid="vehicle_fee_mgmt.empty_state"
+                >
+                  No students found
+                </TableCell>
+              </TableRow>
+            ) : (
+              filtered.map((s, idx) => (
+                <TableRow
+                  key={s.id}
+                  data-ocid={`vehicle_fee_mgmt.item.${idx + 1}`}
+                >
+                  <TableCell className="font-medium">{s.name}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline">{s.class}</Badge>
+                  </TableCell>
+                  <TableCell>{s.rollNo}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {getTeacherName(s.teacherId)}
+                  </TableCell>
+                  <TableCell>
+                    {vehicleStatusBadge(s.vehicleFee?.status)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {s.vehicleFee?.amount ? `₹${s.vehicleFee.amount}` : "—"}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-xs">
+                    {s.vehicleFee?.receiptNo || "—"}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {s.vehicleFee?.updatedDate
+                      ? formatDate(s.vehicleFee.updatedDate)
+                      : "—"}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => openEdit(s)}
+                      data-ocid={`vehicle_fee_mgmt.edit_button.${idx + 1}`}
+                    >
+                      Update
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <Dialog
+        open={!!editStudent}
+        onOpenChange={(o) => !o && setEditStudent(null)}
+      >
+        <DialogContent className="max-w-sm" data-ocid="vehicle_fee_mgmt.dialog">
+          <DialogHeader>
+            <DialogTitle>Vehicle Fee — {editStudent?.name}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 mt-2">
+            <div className="space-y-1">
+              <Label>Status</Label>
+              <Select
+                value={vForm.status}
+                onValueChange={(v) =>
+                  setVForm((f) => ({
+                    ...f,
+                    status: v as VehicleFeeRecord["status"],
+                  }))
+                }
+              >
+                <SelectTrigger data-ocid="vehicle_fee_mgmt.status.select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Paid">Paid</SelectItem>
+                  <SelectItem value="Unpaid">Unpaid</SelectItem>
+                  <SelectItem value="Not Applicable">Not Applicable</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {vForm.status !== "Not Applicable" && (
+              <div className="space-y-1">
+                <Label>Amount (₹)</Label>
+                <Input
+                  type="number"
+                  value={vForm.amount}
+                  onChange={(e) =>
+                    setVForm((f) => ({ ...f, amount: e.target.value }))
+                  }
+                  placeholder="e.g. 1500"
+                  data-ocid="vehicle_fee_mgmt.amount.input"
+                />
+              </div>
+            )}
+            {vForm.status === "Paid" && (
+              <div className="space-y-1">
+                <Label>Receipt Number</Label>
+                <Input
+                  value={vForm.receiptNo}
+                  onChange={(e) =>
+                    setVForm((f) => ({ ...f, receiptNo: e.target.value }))
+                  }
+                  placeholder="e.g. VF-2026-001"
+                  data-ocid="vehicle_fee_mgmt.receipt.input"
+                />
+              </div>
+            )}
+            <Button
+              className="w-full"
+              onClick={handleSave}
+              data-ocid="vehicle_fee_mgmt.save_button"
+            >
+              Save Vehicle Fee
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -5281,6 +5967,41 @@ function FeeReport() {
 // ============================================================
 // Principal Dashboard
 // ============================================================
+class SectionErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: "" };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error: error.message };
+  }
+  componentDidCatch(error: Error) {
+    console.error("Section error:", error);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-8 text-center">
+          <p className="text-destructive mb-4">
+            Something went wrong loading this section.
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, error: "" })}
+            className="px-4 py-2 bg-primary text-primary-foreground rounded"
+          >
+            Try Again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function PrincipalDashboard({ user, onLogout }: Props) {
   const [section, setSection] = useState("overview");
   const [currentUser, setCurrentUserState] = useState(user);
@@ -5345,11 +6066,6 @@ export default function PrincipalDashboard({ user, onLogout }: Props) {
       badge: pendingResults,
     },
     {
-      id: "hall-tickets",
-      label: "Hall Tickets",
-      icon: <Printer className="w-4 h-4" />,
-    },
-    {
       id: "leaves",
       label: "Leave Approvals",
       icon: <CheckSquare className="w-4 h-4" />,
@@ -5368,20 +6084,40 @@ export default function PrincipalDashboard({ user, onLogout }: Props) {
       badge: pendingSuggestions,
     },
     {
+      id: "timetable-management",
+      label: "Timetable Management",
+      icon: <LayoutGrid className="w-4 h-4" />,
+    },
+    {
       id: "timetable-approval",
       label: "Timetable Approval",
-      icon: <LayoutGrid className="w-4 h-4" />,
+      icon: <CheckSquare className="w-4 h-4" />,
       badge: pendingTimetables,
     },
     {
-      id: "send-message",
-      label: "Send Message to Parents",
-      icon: <Send className="w-4 h-4" />,
+      id: "expenses-income",
+      label: "Expenses & Income",
+      icon: <TrendingUp className="w-4 h-4" />,
     },
     {
-      id: "fee-report",
-      label: "Fee Report",
+      id: "hall-ticket",
+      label: "Hall Ticket Design",
+      icon: <FileText className="w-4 h-4" />,
+    },
+    {
+      id: "fee-reports",
+      label: "Fee Reports",
       icon: <DollarSign className="w-4 h-4" />,
+    },
+    {
+      id: "vehicle-fees",
+      label: "Vehicle Fee",
+      icon: <Bus className="w-4 h-4" />,
+    },
+    {
+      id: "send-message",
+      label: "Send to Parents",
+      icon: <Send className="w-4 h-4" />,
     },
     {
       id: "profile",
@@ -5404,20 +6140,26 @@ export default function PrincipalDashboard({ user, onLogout }: Props) {
         return <AcademicCalendar />;
       case "results":
         return <PublishResults />;
-      case "hall-tickets":
-        return <PrincipalHallTickets />;
       case "leaves":
         return <LeaveApprovals />;
       case "teacher-attendance":
         return <TeacherAttendanceApprovals />;
       case "suggestions":
         return <StudentSuggestions />;
+      case "timetable-management":
+        return <TimetableManagement user={currentUser} />;
       case "timetable-approval":
         return <TimetableApproval user={currentUser} />;
+      case "expenses-income":
+        return <ExpensesIncome />;
+      case "hall-ticket":
+        return <HallTicketDesigner />;
+      case "fee-reports":
+        return <FeeReports />;
+      case "vehicle-fees":
+        return <VehicleFeeManagement />;
       case "send-message":
         return <SendMessageToParents />;
-      case "fee-report":
-        return <FeeReport />;
       case "profile":
         return (
           <MyProfile
@@ -5440,7 +6182,7 @@ export default function PrincipalDashboard({ user, onLogout }: Props) {
       onSectionChange={setSection}
       onLogout={onLogout}
     >
-      {renderSection()}
+      <SectionErrorBoundary>{renderSection()}</SectionErrorBoundary>
     </DashboardLayout>
   );
 }

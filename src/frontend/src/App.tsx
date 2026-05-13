@@ -7,14 +7,16 @@ import TeacherDashboard from "@/pages/teacher/TeacherDashboard";
 import {
   type CurrentUser,
   getCurrentUser,
+  getOfflineQueueCount,
   getRetryMessage,
   getSyncStatus,
   initializeBackend,
   retryBackendConnection,
+  subscribeOfflineQueue,
   subscribeRetryMessage,
   subscribeSyncStatus,
 } from "@/store/data";
-import { Loader2, RefreshCw, WifiOff } from "lucide-react";
+import { CheckCircle2, Loader2, RefreshCw, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export default function App() {
@@ -23,14 +25,25 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState(getSyncStatus);
   const [retryMessage, setRetryMessage] = useState(getRetryMessage);
   const [isRetrying, setIsRetrying] = useState(false);
+  const [pendingQueueCount, setPendingQueueCount] =
+    useState(getOfflineQueueCount);
+
+  // Offline detection state
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [showSyncingBanner, setShowSyncingBanner] = useState(false);
+  const [showSyncedBanner, setShowSyncedBanner] = useState(false);
+  const backOnlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Subscribe to sync status, retry message, and offline queue count
   useEffect(() => {
     const unsub1 = subscribeSyncStatus(setSyncStatus);
     const unsub2 = subscribeRetryMessage(setRetryMessage);
+    const unsub3 = subscribeOfflineQueue(setPendingQueueCount);
     return () => {
       unsub1();
       unsub2();
+      unsub3();
     };
   }, []);
 
@@ -43,16 +56,59 @@ export default function App() {
     });
   }, []);
 
-  // Background heartbeat: auto-retry every 30s when in error state
+  // Network online/offline detection
   useEffect(() => {
-    if (syncStatus === "error") {
+    const handleOffline = () => {
+      setIsOffline(true);
+      setShowSyncingBanner(false);
+      setShowSyncedBanner(false);
+      if (backOnlineTimerRef.current) {
+        clearTimeout(backOnlineTimerRef.current);
+        backOnlineTimerRef.current = null;
+      }
+    };
+
+    const handleOnline = () => {
+      setIsOffline(false);
+      // Show syncing banner immediately when back online
+      setShowSyncingBanner(true);
+      setShowSyncedBanner(false);
+      // Attempt reconnect to flush offline queue
+      retryBackendConnection()
+        .then(() => {
+          setShowSyncingBanner(false);
+          setShowSyncedBanner(true);
+          // Hide "synced" flash after 3 seconds
+          backOnlineTimerRef.current = setTimeout(() => {
+            setShowSyncedBanner(false);
+            backOnlineTimerRef.current = null;
+          }, 3000);
+        })
+        .catch(() => {
+          setShowSyncingBanner(false);
+        });
+    };
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+      if (backOnlineTimerRef.current) clearTimeout(backOnlineTimerRef.current);
+    };
+  }, []);
+
+  // Background heartbeat: auto-retry every 15s when in error state
+  useEffect(() => {
+    if (syncStatus === "error" && !isOffline) {
       heartbeatRef.current = setInterval(async () => {
         try {
           await retryBackendConnection();
         } catch {
           // silent — status listener will update
         }
-      }, 30000);
+      }, 15000);
     } else {
       if (heartbeatRef.current) {
         clearInterval(heartbeatRef.current);
@@ -64,6 +120,25 @@ export default function App() {
         clearInterval(heartbeatRef.current);
         heartbeatRef.current = null;
       }
+    };
+  }, [syncStatus, isOffline]);
+
+  // Reconnect instantly when tab becomes visible again (only if online)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === "visible" &&
+        navigator.onLine &&
+        syncStatus === "error"
+      ) {
+        retryBackendConnection().catch(() => {
+          /* silent */
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [syncStatus]);
 
@@ -101,6 +176,11 @@ export default function App() {
           <p className="text-sm text-muted-foreground">
             {retryMessage || "Loading EduR..."}
           </p>
+          {isOffline && (
+            <p className="text-xs text-amber-600 mt-2">
+              📶 Offline — loading from saved data
+            </p>
+          )}
         </div>
       </div>
     );
@@ -124,8 +204,51 @@ export default function App() {
   return (
     <>
       {renderDashboard()}
-      {/* Global sync status indicator */}
-      {syncStatus === "syncing" && (
+
+      {/* ── Offline banner — persistent amber while offline ── */}
+      {isOffline && (
+        <div
+          className="fixed top-0 left-0 right-0 z-[60] flex items-center justify-center gap-2 bg-amber-500 text-white text-xs font-semibold px-4 py-2 shadow-md"
+          data-ocid="app.offline_banner"
+        >
+          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            You are offline — all data is available and changes will sync when
+            you reconnect
+            {pendingQueueCount > 0 && (
+              <span className="ml-1 bg-white/25 rounded-full px-2 py-0.5 text-[11px]">
+                {pendingQueueCount}{" "}
+                {pendingQueueCount === 1 ? "change" : "changes"} waiting to sync
+              </span>
+            )}
+          </span>
+        </div>
+      )}
+
+      {/* ── Back online — syncing banner ── */}
+      {showSyncingBanner && !isOffline && (
+        <div
+          className="fixed top-0 left-0 right-0 z-[60] flex items-center justify-center gap-2 bg-green-600 text-white text-xs font-semibold px-4 py-2 shadow-md"
+          data-ocid="app.syncing_banner"
+        >
+          <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+          <span>Back online — syncing your changes...</span>
+        </div>
+      )}
+
+      {/* ── Sync complete flash (3s) ── */}
+      {showSyncedBanner && !isOffline && !showSyncingBanner && (
+        <div
+          className="fixed top-0 left-0 right-0 z-[60] flex items-center justify-center gap-2 bg-green-600 text-white text-xs font-semibold px-4 py-2 shadow-md"
+          data-ocid="app.back_online_banner"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>All changes synced successfully</span>
+        </div>
+      )}
+
+      {/* ── Global sync status indicator (bottom right pill) ── */}
+      {syncStatus === "syncing" && !isOffline && (
         <div
           className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-primary text-primary-foreground text-xs font-medium px-3 py-2 rounded-full shadow-lg"
           data-ocid="app.loading_state"
@@ -134,7 +257,9 @@ export default function App() {
           Syncing data...
         </div>
       )}
-      {syncStatus === "error" && (
+
+      {/* ── Server connection error banner (bottom) — only shown when ONLINE but can't reach server ── */}
+      {syncStatus === "error" && !isOffline && (
         <div
           className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-between gap-3 bg-destructive text-destructive-foreground text-xs font-medium px-4 py-2.5 shadow-lg"
           data-ocid="app.error_state"
@@ -142,8 +267,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <WifiOff className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Server connection lost. Data may be outdated. Auto-retrying every
-              30s.
+              Cannot reach school server — showing saved data. Auto-retrying...
             </span>
           </div>
           <Button
@@ -165,6 +289,7 @@ export default function App() {
           </Button>
         </div>
       )}
+
       <Toaster position="top-right" richColors />
     </>
   );

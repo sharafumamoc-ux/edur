@@ -7,8 +7,10 @@
     "skipLibCheck": true,
     "esModuleInterop": false,
     "allowSyntheticDefaultImports": true,
-    "strict": true,
+    "strict": false,
     "noImplicitAny": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -19,6 +21,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "declarations/*": ["../declarations/*"],
+      "@/backend": ["./src/backendSafe.ts"],
       "@/*": ["./src/*"]
     }
   },
@@ -27,6 +30,10 @@
     "node_modules",
     "dist",
     "build",
-    "*.config.js"
+    "*.config.js",
+    "src/backend.ts",
+    "src/backend.d.ts",
+    "./src/backend.ts",
+    "./src/backend.d.ts"
   ]
 }

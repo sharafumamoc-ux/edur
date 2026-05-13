@@ -24,7 +24,278 @@ import {
   saveGameScoreToBackend,
 } from "@/store/data";
 import { ArrowLeft, Star, Trophy } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import HindiGamesHub from "./HindiGamesHub";
+import LKGGamesHub from "./LKGGames";
+import MalayalamGamesHub, { MalayalamLearningCard } from "./MalayalamGamesHub";
+
+// ─────────────────────────────────────────────────────────────
+// Game Audio (Web Audio API)
+// ─────────────────────────────────────────────────────────────
+interface GameAudioFunctions {
+  playCorrect: () => void;
+  playWrong: () => void;
+  playWin: () => void;
+  playGameOver: () => void;
+  musicOn: boolean;
+  toggleMusic: () => void;
+}
+
+// Module-level ref so all game sub-components can call audio without prop drilling
+const gameAudioRef: { current: GameAudioFunctions | null } = { current: null };
+
+function useGameAudio(): GameAudioFunctions {
+  const [musicOn, setMusicOn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("edur_games_music") !== "false";
+    } catch {
+      return true;
+    }
+  });
+
+  const ctxRef = useRef<AudioContext | null>(null);
+  const gainRef = useRef<GainNode | null>(null);
+  const loopTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const musicOnRef = useRef(musicOn);
+  const hasInteractedRef = useRef(false);
+  useEffect(() => {
+    musicOnRef.current = musicOn;
+  }, [musicOn]);
+
+  const getCtx = useCallback(async (): Promise<AudioContext> => {
+    if (!ctxRef.current || ctxRef.current.state === "closed") {
+      ctxRef.current = new (
+        window.AudioContext || (window as any).webkitAudioContext
+      )();
+    }
+    if (ctxRef.current.state === "suspended") {
+      await ctxRef.current.resume();
+    }
+    return ctxRef.current;
+  }, []);
+
+  // Pentatonic melody: C5, E5, G5, A5, G5, E5, C5, rest
+  const MELODY_NOTES = [
+    523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 523.25, 0,
+  ];
+  const NOTE_DURATION = 0.5; // seconds (120 BPM ≈ 0.5s per beat)
+
+  const playMelodyLoop = useCallback(async () => {
+    if (!musicOnRef.current) return;
+    if (!hasInteractedRef.current) return;
+    const ctx = await getCtx();
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0.15, ctx.currentTime);
+    masterGain.connect(ctx.destination);
+    gainRef.current = masterGain;
+
+    let t = ctx.currentTime;
+    for (const freq of MELODY_NOTES) {
+      if (freq > 0) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(1, t + 0.05);
+        g.gain.linearRampToValueAtTime(0, t + NOTE_DURATION - 0.05);
+        osc.connect(g);
+        g.connect(masterGain);
+        osc.start(t);
+        osc.stop(t + NOTE_DURATION);
+      }
+      t += NOTE_DURATION;
+    }
+
+    const totalDuration = MELODY_NOTES.length * NOTE_DURATION * 1000;
+    loopTimeoutRef.current = setTimeout(() => {
+      if (musicOnRef.current) playMelodyLoop().catch(() => {});
+    }, totalDuration - 50);
+  }, [getCtx]);
+
+  const stopMelody = useCallback(() => {
+    if (loopTimeoutRef.current) clearTimeout(loopTimeoutRef.current);
+    if (gainRef.current) {
+      try {
+        gainRef.current.gain.setValueAtTime(
+          0,
+          gainRef.current.context.currentTime,
+        );
+      } catch {
+        /* ignore */
+      }
+      gainRef.current = null;
+    }
+  }, []);
+
+  // First interaction listener: unlock audio and start music
+  useEffect(() => {
+    const handleInteraction = () => {
+      hasInteractedRef.current = true;
+      if (ctxRef.current && ctxRef.current.state === "suspended") {
+        ctxRef.current.resume().catch(() => {});
+      }
+      if (musicOnRef.current) {
+        playMelodyLoop().catch(() => {});
+      }
+      document.removeEventListener("click", handleInteraction);
+      document.removeEventListener("touchstart", handleInteraction);
+    };
+    document.addEventListener("click", handleInteraction);
+    document.addEventListener("touchstart", handleInteraction);
+    return () => {
+      document.removeEventListener("click", handleInteraction);
+      document.removeEventListener("touchstart", handleInteraction);
+    };
+  }, [playMelodyLoop]);
+
+  useEffect(() => {
+    if (musicOn) {
+      if (hasInteractedRef.current) playMelodyLoop().catch(() => {});
+    } else {
+      stopMelody();
+    }
+    return stopMelody;
+  }, [musicOn, playMelodyLoop, stopMelody]);
+
+  const playCorrect = useCallback(async () => {
+    try {
+      const ctx = await getCtx();
+      const notes = [523.25, 659.25];
+      let t = ctx.currentTime;
+      for (const freq of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.3, t);
+        g.gain.linearRampToValueAtTime(0, t + 0.08);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.08);
+        t += 0.08;
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [getCtx]);
+
+  const playWrong = useCallback(async () => {
+    try {
+      const ctx = await getCtx();
+      const notes = [220.0, 196.0];
+      let t = ctx.currentTime;
+      for (const freq of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.2, t);
+        g.gain.linearRampToValueAtTime(0, t + 0.1);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.1);
+        t += 0.1;
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [getCtx]);
+
+  const playWin = useCallback(async () => {
+    try {
+      const ctx = await getCtx();
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      let t = ctx.currentTime;
+      for (const freq of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.4, t);
+        g.gain.linearRampToValueAtTime(0, t + 0.1);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.1);
+        t += 0.1;
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [getCtx]);
+
+  const playGameOver = useCallback(async () => {
+    try {
+      const ctx = await getCtx();
+      const notes = [392.0, 329.63, 261.63];
+      let t = ctx.currentTime;
+      for (const freq of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.3, t);
+        g.gain.linearRampToValueAtTime(0, t + 0.15);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.15);
+        t += 0.15;
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [getCtx]);
+
+  const toggleMusic = useCallback(() => {
+    setMusicOn((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("edur_games_music", String(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  const audio: GameAudioFunctions = {
+    playCorrect,
+    playWrong,
+    playWin,
+    playGameOver,
+    musicOn,
+    toggleMusic,
+  };
+
+  // Update module-level ref so sub-components can access without prop drilling
+  gameAudioRef.current = audio;
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      stopMelody();
+      gameAudioRef.current = null;
+      try {
+        ctxRef.current?.close();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [stopMelody]);
+
+  return audio;
+}
 
 // ─────────────────────────────────────────────────────────────
 // Types & Helpers
@@ -39,7 +310,11 @@ type GameId =
   | "sentence-scramble"
   | "color-match"
   | "rhyming-words"
-  | "times-table";
+  | "times-table"
+  | "speak-the-word"
+  | "listen-and-spell"
+  | "picture-pronounce"
+  | "story-arrange";
 type Subject = "English" | "Maths";
 type GameScreen = "start" | "play" | "end";
 
@@ -48,7 +323,7 @@ function parseLevel(cls: string): Level {
   if (upper === "LKG") return "LKG";
   if (upper === "UKG") return "UKG";
   const num = Number.parseInt(cls.trim(), 10);
-  if (!Number.isNaN(num) && num >= 1 && num <= 4) return String(num) as Level;
+  if (!Number.isNaN(num) && num >= 1) return String(Math.min(num, 4)) as Level;
   if (
     cls.trim().length > 0 &&
     !Number.isNaN(Number.parseInt(cls.charAt(0), 10))
@@ -56,7 +331,7 @@ function parseLevel(cls: string): Level {
     const n = Number.parseInt(cls.charAt(0), 10);
     if (n >= 1 && n <= 4) return String(n) as Level;
   }
-  return "1";
+  return "4";
 }
 
 function saveScore(gameId: GameId, studentId: string, stars: number) {
@@ -201,6 +476,50 @@ const GAMES: GameMeta[] = [
     description: "Answer the times tables as fast as you can!",
     instructions:
       "Solve the multiplication questions before time runs out! Pick the right answer. ⏱️",
+    ageRange: "Class 2 – 4",
+  },
+  {
+    id: "speak-the-word",
+    name: "Speak the Word",
+    subject: "English",
+    levels: ["UKG", "1", "2"],
+    emoji: "🎤",
+    description: "Listen to the word and say it out loud!",
+    instructions:
+      "A word will be shown and spoken. Press the microphone button and say the word clearly. Try to match the pronunciation! 🎤",
+    ageRange: "UKG – Class 2",
+  },
+  {
+    id: "listen-and-spell",
+    name: "Listen & Spell",
+    subject: "English",
+    levels: ["1", "2", "3"],
+    emoji: "👂",
+    description: "Listen carefully and type the spelling!",
+    instructions:
+      "You will hear a word spoken out loud. Type the correct spelling of the word in the box. Listen carefully! 👂",
+    ageRange: "Class 1 – 3",
+  },
+  {
+    id: "picture-pronounce",
+    name: "Picture Pronunciation",
+    subject: "English",
+    levels: ["LKG", "UKG", "1"],
+    emoji: "🖼️",
+    description: "See the picture and say the word!",
+    instructions:
+      "Look at the emoji picture. Press the microphone and say the name of what you see. Speak clearly! 🖼️",
+    ageRange: "LKG – Class 1",
+  },
+  {
+    id: "story-arrange",
+    name: "Story Builder",
+    subject: "English",
+    levels: ["2", "3", "4"],
+    emoji: "📖",
+    description: "Put the story sentences in the right order!",
+    instructions:
+      "The sentences of a short story are mixed up! Tap them in the correct order to build the story from start to finish. 📖",
     ageRange: "Class 2 – 4",
   },
 ];
@@ -496,6 +815,7 @@ function AlphabetMatchGame({
       if (!ca || !cb) return prev;
       const isMatch = ca.pairKey === cb.pairKey && ca.isUpper !== cb.isUpper;
       if (isMatch) {
+        gameAudioRef.current?.playCorrect();
         setTimeout(() => {
           setCards((p) =>
             p.map((c) =>
@@ -506,6 +826,7 @@ function AlphabetMatchGame({
           lockRef.current = false;
         }, 700);
       } else {
+        gameAudioRef.current?.playWrong();
         setTimeout(() => {
           setMistakes((m) => m + 1);
           setCards((p) =>
@@ -529,6 +850,8 @@ function AlphabetMatchGame({
       setStars(finalStars);
       saveScore(meta.id, studentId, finalStars);
       setTimeout(() => {
+        if (finalStars >= 2) gameAudioRef.current?.playWin();
+        else gameAudioRef.current?.playGameOver();
         setScreen("end");
         onDone(finalStars, matched, LETTER_PAIRS.length);
       }, 400);
@@ -691,6 +1014,8 @@ function NumberCountingGame({
     setChosen(n);
     const correct = n === question.count;
     setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
     if (correct) setScore((s) => s + 1);
     setTimeout(() => {
       const nextRound = round + 1;
@@ -699,6 +1024,8 @@ function NumberCountingGame({
         const s = calcStars(newScore, ROUNDS);
         setStars(s);
         saveScore(meta.id, studentId, s);
+        if (s >= 2) gameAudioRef.current?.playWin();
+        else gameAudioRef.current?.playGameOver();
         setScreen("end");
         onDone(s, newScore, ROUNDS);
       } else {
@@ -881,6 +1208,8 @@ function WordBuilderGame({
     if (newTyped.length === question.word.length) {
       const correct = newTyped.join("") === question.word;
       setFeedback(correct ? "correct" : "wrong");
+      if (correct) gameAudioRef.current?.playCorrect();
+      else gameAudioRef.current?.playWrong();
       if (correct) setScore((s) => s + 1);
       setTimeout(() => {
         const nextRound = round + 1;
@@ -889,6 +1218,8 @@ function WordBuilderGame({
           const s = calcStars(newScore, TOTAL);
           setStars(s);
           saveScore(meta.id, studentId, s);
+          if (s >= 2) gameAudioRef.current?.playWin();
+          else gameAudioRef.current?.playGameOver();
           setScreen("end");
           onDone(s, newScore, TOTAL);
         } else {
@@ -1131,6 +1462,8 @@ function SpellWordGame({
     setChosen(opt);
     const correct = opt === q.correct;
     setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
     if (correct) setScore((s) => s + 1);
     setTimeout(() => {
       const nextRound = round + 1;
@@ -1139,6 +1472,8 @@ function SpellWordGame({
         const s = calcStars(newScore, TOTAL);
         setStars(s);
         saveScore(meta.id, studentId, s);
+        if (s >= 2) gameAudioRef.current?.playWin();
+        else gameAudioRef.current?.playGameOver();
         setScreen("end");
         onDone(s, newScore, TOTAL);
       } else {
@@ -1345,6 +1680,8 @@ function MathsChallengeGame({
         finalTotal === 0 ? 1 : calcStars(finalScore, Math.max(finalTotal, 1));
       setStars(s);
       saveScore(meta.id, studentId, s);
+      if (s >= 2) gameAudioRef.current?.playWin();
+      else gameAudioRef.current?.playGameOver();
       setScreen("end");
       onDone(s, finalScore, finalTotal);
     },
@@ -1393,6 +1730,8 @@ function MathsChallengeGame({
     setChosen(opt);
     const correct = opt === question.answer;
     setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
     if (correct) {
       setScore((s) => {
         scoreRef.current = s + 1;
@@ -1593,6 +1932,8 @@ function SentenceScrambleGame({
       const formed = newSelected.map((s) => s.word).join(" ");
       const correct = formed === question.sentence;
       setFeedback(correct ? "correct" : "wrong");
+      if (correct) gameAudioRef.current?.playCorrect();
+      else gameAudioRef.current?.playWrong();
       if (correct) setScore((s) => s + 1);
       setTimeout(() => {
         const nextRound = round + 1;
@@ -1601,6 +1942,8 @@ function SentenceScrambleGame({
           const s = calcStars(newScore, TOTAL);
           setStars(s);
           saveScore(meta.id, studentId, s);
+          if (s >= 2) gameAudioRef.current?.playWin();
+          else gameAudioRef.current?.playGameOver();
           setScreen("end");
           onDone(s, newScore, TOTAL);
         } else {
@@ -1808,6 +2151,8 @@ function ColorMatchGame({
     setChosen(colorName);
     const correct = colorName === question.colorName;
     setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
     if (correct) setScore((s) => s + 1);
     setTimeout(() => {
       const nextRound = round + 1;
@@ -1816,6 +2161,8 @@ function ColorMatchGame({
         const s = calcStars(newScore, ROUNDS);
         setStars(s);
         saveScore(meta.id, studentId, s);
+        if (s >= 2) gameAudioRef.current?.playWin();
+        else gameAudioRef.current?.playGameOver();
         setScreen("end");
         onDone(s, newScore, ROUNDS);
       } else {
@@ -1984,6 +2331,8 @@ function RhymingWordsGame({
     setChosen(opt);
     const correct = opt === question.correctRhyme;
     setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
     if (correct) setScore((s) => s + 1);
     setTimeout(() => {
       const nextRound = round + 1;
@@ -1992,6 +2341,8 @@ function RhymingWordsGame({
         const s = calcStars(newScore, TOTAL);
         setStars(s);
         saveScore(meta.id, studentId, s);
+        if (s >= 2) gameAudioRef.current?.playWin();
+        else gameAudioRef.current?.playGameOver();
         setScreen("end");
         onDone(s, newScore, TOTAL);
       } else {
@@ -2169,6 +2520,8 @@ function TimesTableGame({
         finalTotal === 0 ? 1 : calcStars(finalScore, Math.max(finalTotal, 1));
       setStars(s);
       saveScore(meta.id, studentId, s);
+      if (s >= 2) gameAudioRef.current?.playWin();
+      else gameAudioRef.current?.playGameOver();
       setScreen("end");
       onDone(s, finalScore, finalTotal);
     },
@@ -2217,6 +2570,8 @@ function TimesTableGame({
     setChosen(opt);
     const correct = opt === question.answer;
     setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
     if (correct) {
       setScore((s) => {
         scoreRef.current = s + 1;
@@ -2570,7 +2925,22 @@ function GamesHub({
 
   return (
     <div data-ocid="games.section">
-      <h2 className="section-title">🎮 Learning Games</h2>
+      <div className="flex items-center justify-between mb-1">
+        <h2 className="section-title" style={{ marginBottom: 0 }}>
+          🎮 Learning Games
+        </h2>
+        <button
+          type="button"
+          data-ocid="games.music.toggle"
+          onClick={() => gameAudioRef.current?.toggleMusic()}
+          className="text-2xl p-2 rounded-full hover:bg-muted transition-colors"
+          title={
+            gameAudioRef.current?.musicOn ? "Turn off music" : "Turn on music"
+          }
+        >
+          {gameAudioRef.current?.musicOn !== false ? "🎵" : "🔇"}
+        </button>
+      </div>
       <p className="section-subtitle">
         Fun games for Class {level} students — learn English &amp; Maths while
         playing!
@@ -2713,6 +3083,1246 @@ function GamesHub({
 // ─────────────────────────────────────────────────────────────
 // Main Export
 // ─────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
+// Speak the Word Game
+// ─────────────────────────────────────────────────────────────
+const SPEAK_WORDS: Record<string, string[]> = {
+  UKG: ["cat", "dog", "sun", "hat", "red", "big", "run", "sit"],
+  "1": ["apple", "ball", "cake", "fish", "girl", "hand", "jump", "kite"],
+  "2": ["water", "light", "cloud", "grass", "sweet", "bread", "stone", "table"],
+};
+const SPEAK_WORD_EMOJIS: Record<string, string> = {
+  cat: "🐱",
+  dog: "🐶",
+  sun: "☀️",
+  hat: "🎩",
+  red: "🔴",
+  big: "🐘",
+  run: "🏃",
+  sit: "🪑",
+  apple: "🍎",
+  ball: "⚽",
+  cake: "🎂",
+  fish: "🐟",
+  girl: "👧",
+  hand: "✋",
+  jump: "🦘",
+  kite: "🪁",
+  water: "💧",
+  light: "💡",
+  cloud: "☁️",
+  grass: "🌿",
+  sweet: "🍬",
+  bread: "🍞",
+  stone: "🪨",
+  table: "🪑",
+};
+
+function speakWord(word: string) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(word);
+  utter.rate = 0.85;
+  utter.lang = "en-US";
+  window.speechSynthesis.speak(utter);
+}
+
+const hasSpeechRecognition =
+  typeof window !== "undefined" &&
+  ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+
+function SpeakTheWordGame({
+  studentId,
+  level,
+  onBack,
+  onDone,
+}: {
+  studentId: string;
+  level: Level;
+  onBack: () => void;
+  onDone: (stars: number, score: number, total: number) => void;
+}) {
+  const meta = GAMES[9];
+  const wordList = SPEAK_WORDS[level] ?? SPEAK_WORDS["1"];
+  const TOTAL = wordList.length;
+  const [screen, setScreen] = useState<GameScreen>("start");
+  const [round, setRound] = useState(0);
+  const [score, setScore] = useState(0);
+  const [stars, setStars] = useState(0);
+  const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
+  const [recognized, setRecognized] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const recRef = useRef<any>(null);
+
+  const currentWord = wordList[round] ?? wordList[0];
+
+  const init = useCallback(() => {
+    setRound(0);
+    setScore(0);
+    setStars(0);
+    setFeedback(null);
+    setRecognized("");
+    setIsListening(false);
+  }, []);
+
+  const finishGame = useCallback(
+    (finalScore: number) => {
+      const s = calcStars(finalScore, TOTAL);
+      setStars(s);
+      saveScore(meta.id, studentId, s);
+      if (s >= 2) gameAudioRef.current?.playWin();
+      else gameAudioRef.current?.playGameOver();
+      setScreen("end");
+      onDone(s, finalScore, TOTAL);
+    },
+    [TOTAL, meta.id, studentId, onDone],
+  );
+
+  const advance = useCallback(
+    (correct: boolean) => {
+      const newScore = correct ? score + 1 : score;
+      if (correct) setScore((s) => s + 1);
+      const nextRound = round + 1;
+      if (nextRound >= TOTAL) {
+        setTimeout(() => finishGame(newScore), 1200);
+      } else {
+        setTimeout(() => {
+          setRound(nextRound);
+          setFeedback(null);
+          setRecognized("");
+        }, 1200);
+      }
+    },
+    [round, score, TOTAL, finishGame],
+  );
+
+  const startListening = () => {
+    if (!hasSpeechRecognition || feedback !== null) return;
+    try {
+      const SR =
+        (window as any).SpeechRecognition ||
+        (window as any).webkitSpeechRecognition;
+      const rec = new SR();
+      recRef.current = rec;
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 3;
+      setIsListening(true);
+      rec.onresult = (e: any) => {
+        setIsListening(false);
+        const heard = Array.from(e.results[0])
+          .map((r: any) => r.transcript.toLowerCase().trim())
+          .join(" ");
+        setRecognized(heard);
+        const correct = heard.includes(currentWord.toLowerCase());
+        setFeedback(correct ? "correct" : "wrong");
+        if (correct) gameAudioRef.current?.playCorrect();
+        else gameAudioRef.current?.playWrong();
+        advance(correct);
+      };
+      rec.onerror = () => {
+        setIsListening(false);
+        setRecognized("(Could not hear – try again)");
+      };
+      rec.onend = () => setIsListening(false);
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const manualCorrect = () => {
+    if (feedback !== null) return;
+    setFeedback("correct");
+    setRecognized("✓ Marked as correct");
+    advance(true);
+  };
+
+  return (
+    <GameShell
+      meta={meta}
+      screen={screen}
+      stars={stars}
+      score={score}
+      total={TOTAL}
+      onStart={() => {
+        init();
+        setScreen("play");
+      }}
+      onPlayAgain={() => {
+        init();
+        setScreen("play");
+      }}
+      onBack={onBack}
+    >
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            data-ocid="games.back_button"
+          >
+            <ArrowLeft className="w-4 h-4" /> Games
+          </button>
+          <span className="text-sm font-semibold">
+            Word {round + 1}/{TOTAL} · ✅ {score}
+          </span>
+        </div>
+
+        <h2 className="text-xl font-extrabold text-center mb-6">
+          {meta.emoji} {meta.name}
+        </h2>
+
+        <div className="flex flex-col items-center gap-4 max-w-sm mx-auto">
+          <div
+            className="w-full bg-card border-2 rounded-3xl p-8 flex flex-col items-center gap-3 shadow-md"
+            style={{
+              borderColor:
+                feedback === "correct"
+                  ? "oklch(0.65 0.18 150)"
+                  : feedback === "wrong"
+                    ? "oklch(0.55 0.2 25)"
+                    : "oklch(0.55 0.15 264)",
+            }}
+          >
+            <div className="text-6xl">
+              {SPEAK_WORD_EMOJIS[currentWord] ?? "📝"}
+            </div>
+            <p className="text-4xl font-extrabold tracking-wider">
+              {currentWord}
+            </p>
+            {feedback && (
+              <div className="text-center">
+                <span className="text-2xl">
+                  {feedback === "correct" ? "✅" : "❌"}
+                </span>
+                {recognized && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Heard: "{recognized}"
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex gap-3 flex-wrap justify-center w-full">
+            <Button
+              variant="outline"
+              size="lg"
+              className="rounded-2xl gap-2 font-bold"
+              onClick={() => speakWord(currentWord)}
+              data-ocid="games.listen_button"
+            >
+              🔊 Listen
+            </Button>
+            {hasSpeechRecognition ? (
+              <Button
+                size="lg"
+                disabled={feedback !== null}
+                onClick={startListening}
+                data-ocid="games.speak_button"
+                className={`rounded-2xl gap-2 font-bold transition-all ${
+                  isListening
+                    ? "animate-pulse bg-red-500 text-white hover:bg-red-600"
+                    : ""
+                }`}
+                style={
+                  !isListening
+                    ? { background: "oklch(0.55 0.18 264)", color: "#fff" }
+                    : {}
+                }
+              >
+                🎤 {isListening ? "Listening…" : "Speak"}
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                disabled={feedback !== null}
+                onClick={manualCorrect}
+                data-ocid="games.isaid_button"
+                className="rounded-2xl gap-2 font-bold"
+                style={{ background: "oklch(0.55 0.18 150)", color: "#fff" }}
+              >
+                ✅ I Said It!
+              </Button>
+            )}
+          </div>
+          {!hasSpeechRecognition && (
+            <p className="text-xs text-muted-foreground text-center px-4">
+              🎙️ Microphone not supported in this browser. Press "I Said It!"
+              after speaking.
+            </p>
+          )}
+        </div>
+      </div>
+    </GameShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Listen & Spell Game
+// ─────────────────────────────────────────────────────────────
+const SPELL_WORDS: Record<string, string[]> = {
+  "1": ["ball", "cat", "dog", "fish", "jump", "kite", "lamp", "moon"],
+  "2": ["chair", "bread", "cloud", "dream", "fruit", "green", "house", "juice"],
+  "3": [
+    "below",
+    "catch",
+    "dance",
+    "eagle",
+    "flame",
+    "grade",
+    "happy",
+    "island",
+  ],
+};
+
+function ListenAndSpellGame({
+  studentId,
+  level,
+  onBack,
+  onDone,
+}: {
+  studentId: string;
+  level: Level;
+  onBack: () => void;
+  onDone: (stars: number, score: number, total: number) => void;
+}) {
+  const meta = GAMES[10];
+  const wordList = SPELL_WORDS[level] ?? SPELL_WORDS["2"];
+  const TOTAL = wordList.length;
+  const [screen, setScreen] = useState<GameScreen>("start");
+  const [round, setRound] = useState(0);
+  const [score, setScore] = useState(0);
+  const [stars, setStars] = useState(0);
+  const [typed, setTyped] = useState("");
+  const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
+
+  const currentWord = wordList[round] ?? wordList[0];
+
+  const init = useCallback(() => {
+    setRound(0);
+    setScore(0);
+    setStars(0);
+    setTyped("");
+    setFeedback(null);
+  }, []);
+
+  const submit = () => {
+    if (feedback !== null || typed.trim() === "") return;
+    const correct = typed.trim().toLowerCase() === currentWord.toLowerCase();
+    setFeedback(correct ? "correct" : "wrong");
+    if (correct) gameAudioRef.current?.playCorrect();
+    else gameAudioRef.current?.playWrong();
+    const newScore = correct ? score + 1 : score;
+    if (correct) setScore((s) => s + 1);
+    setTimeout(() => {
+      const nextRound = round + 1;
+      if (nextRound >= TOTAL) {
+        const s = calcStars(newScore, TOTAL);
+        setStars(s);
+        saveScore(meta.id, studentId, s);
+        if (s >= 2) gameAudioRef.current?.playWin();
+        else gameAudioRef.current?.playGameOver();
+        setScreen("end");
+        onDone(s, newScore, TOTAL);
+      } else {
+        setRound(nextRound);
+        setTyped("");
+        setFeedback(null);
+      }
+    }, 1500);
+  };
+
+  return (
+    <GameShell
+      meta={meta}
+      screen={screen}
+      stars={stars}
+      score={score}
+      total={TOTAL}
+      onStart={() => {
+        init();
+        setScreen("play");
+      }}
+      onPlayAgain={() => {
+        init();
+        setScreen("play");
+      }}
+      onBack={onBack}
+    >
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            data-ocid="games.back_button"
+          >
+            <ArrowLeft className="w-4 h-4" /> Games
+          </button>
+          <span className="text-sm font-semibold">
+            Word {round + 1}/{TOTAL} · ✅ {score}
+          </span>
+        </div>
+
+        <h2 className="text-xl font-extrabold text-center mb-6">
+          {meta.emoji} {meta.name}
+        </h2>
+
+        <div className="flex flex-col items-center gap-4 max-w-sm mx-auto">
+          <p className="text-muted-foreground text-center text-sm">
+            Press the button to hear the word, then type its spelling.
+          </p>
+
+          <div className="flex gap-3">
+            <Button
+              size="lg"
+              className="rounded-2xl gap-2 font-bold"
+              style={{ background: "oklch(0.55 0.18 264)", color: "#fff" }}
+              onClick={() => speakWord(currentWord)}
+              data-ocid="games.hear_button"
+            >
+              🔊 Hear the Word
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="rounded-2xl gap-2 font-bold"
+              onClick={() => speakWord(currentWord)}
+              data-ocid="games.hear_again_button"
+            >
+              🔁 Again
+            </Button>
+          </div>
+
+          <div
+            className="w-full bg-card border-2 rounded-3xl p-6 flex flex-col items-center gap-4 shadow-md"
+            style={{
+              borderColor:
+                feedback === "correct"
+                  ? "oklch(0.65 0.18 150)"
+                  : feedback === "wrong"
+                    ? "oklch(0.55 0.2 25)"
+                    : "oklch(0.55 0.15 264)",
+            }}
+          >
+            <input
+              type="text"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+              disabled={feedback !== null}
+              placeholder="Type the word here…"
+              className="w-full text-center text-2xl font-bold bg-transparent border-b-2 border-border outline-none py-2 tracking-wider disabled:opacity-60"
+              data-ocid="games.spell_input"
+            />
+            {feedback && (
+              <div className="text-center">
+                <span className="text-3xl">
+                  {feedback === "correct" ? "✅" : "❌"}
+                </span>
+                {feedback === "wrong" && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Correct spelling: <strong>{currentWord}</strong>
+                  </p>
+                )}
+              </div>
+            )}
+            <Button
+              size="lg"
+              disabled={feedback !== null || typed.trim() === ""}
+              onClick={submit}
+              data-ocid="games.submit_button"
+              className="rounded-2xl font-bold px-8"
+              style={{ background: "oklch(0.55 0.18 150)", color: "#fff" }}
+            >
+              ✔ Check Answer
+            </Button>
+          </div>
+        </div>
+      </div>
+    </GameShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Picture Pronunciation Game
+// ─────────────────────────────────────────────────────────────
+const PICTURE_WORDS = [
+  { word: "cat", emoji: "🐱" },
+  { word: "dog", emoji: "🐶" },
+  { word: "sun", emoji: "☀️" },
+  { word: "fish", emoji: "🐟" },
+  { word: "tree", emoji: "🌳" },
+  { word: "book", emoji: "📚" },
+  { word: "ball", emoji: "⚽" },
+  { word: "bird", emoji: "🐦" },
+];
+
+function PicturePronounceGame({
+  studentId,
+  onBack,
+  onDone,
+}: {
+  studentId: string;
+  onBack: () => void;
+  onDone: (stars: number, score: number, total: number) => void;
+}) {
+  const meta = GAMES[11];
+  const TOTAL = PICTURE_WORDS.length;
+  const [screen, setScreen] = useState<GameScreen>("start");
+  const [round, setRound] = useState(0);
+  const [score, setScore] = useState(0);
+  const [stars, setStars] = useState(0);
+  const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
+  const [recognized, setRecognized] = useState("");
+  const [isListening, setIsListening] = useState(false);
+
+  const current = PICTURE_WORDS[round];
+
+  const init = useCallback(() => {
+    setRound(0);
+    setScore(0);
+    setStars(0);
+    setFeedback(null);
+    setRecognized("");
+    setIsListening(false);
+  }, []);
+
+  const finishGame = useCallback(
+    (finalScore: number) => {
+      const s = calcStars(finalScore, TOTAL);
+      setStars(s);
+      saveScore(meta.id, studentId, s);
+      if (s >= 2) gameAudioRef.current?.playWin();
+      else gameAudioRef.current?.playGameOver();
+      setScreen("end");
+      onDone(s, finalScore, TOTAL);
+    },
+    [TOTAL, meta.id, studentId, onDone],
+  );
+
+  const advance = useCallback(
+    (correct: boolean) => {
+      const newScore = correct ? score + 1 : score;
+      if (correct) setScore((s) => s + 1);
+      const nextRound = round + 1;
+      if (nextRound >= TOTAL) {
+        setTimeout(() => finishGame(newScore), 1200);
+      } else {
+        setTimeout(() => {
+          setRound(nextRound);
+          setFeedback(null);
+          setRecognized("");
+        }, 1200);
+      }
+    },
+    [round, score, TOTAL, finishGame],
+  );
+
+  const startListening = () => {
+    if (!hasSpeechRecognition || feedback !== null) return;
+    try {
+      const SR =
+        (window as any).SpeechRecognition ||
+        (window as any).webkitSpeechRecognition;
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 3;
+      setIsListening(true);
+      rec.onresult = (e: any) => {
+        setIsListening(false);
+        const heard = Array.from(e.results[0])
+          .map((r: any) => r.transcript.toLowerCase().trim())
+          .join(" ");
+        setRecognized(heard);
+        const correct = heard.includes(current.word.toLowerCase());
+        setFeedback(correct ? "correct" : "wrong");
+        if (correct) gameAudioRef.current?.playCorrect();
+        else gameAudioRef.current?.playWrong();
+        advance(correct);
+      };
+      rec.onerror = () => {
+        setIsListening(false);
+        setRecognized("(Could not hear – try again)");
+      };
+      rec.onend = () => setIsListening(false);
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const manualCorrect = () => {
+    if (feedback !== null) return;
+    setFeedback("correct");
+    setRecognized("✓ Marked as correct");
+    advance(true);
+  };
+
+  return (
+    <GameShell
+      meta={meta}
+      screen={screen}
+      stars={stars}
+      score={score}
+      total={TOTAL}
+      onStart={() => {
+        init();
+        setScreen("play");
+      }}
+      onPlayAgain={() => {
+        init();
+        setScreen("play");
+      }}
+      onBack={onBack}
+    >
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            data-ocid="games.back_button"
+          >
+            <ArrowLeft className="w-4 h-4" /> Games
+          </button>
+          <span className="text-sm font-semibold">
+            Picture {round + 1}/{TOTAL} · ✅ {score}
+          </span>
+        </div>
+
+        <h2 className="text-xl font-extrabold text-center mb-6">
+          {meta.emoji} {meta.name}
+        </h2>
+
+        <div className="flex flex-col items-center gap-4 max-w-sm mx-auto">
+          <div
+            className="w-full bg-card border-2 rounded-3xl p-8 flex flex-col items-center gap-4 shadow-md"
+            style={{
+              borderColor:
+                feedback === "correct"
+                  ? "oklch(0.65 0.18 150)"
+                  : feedback === "wrong"
+                    ? "oklch(0.55 0.2 25)"
+                    : "oklch(0.55 0.15 264)",
+            }}
+          >
+            <div className="text-8xl">{current.emoji}</div>
+            <p className="text-2xl font-bold text-muted-foreground">
+              What is this?
+            </p>
+            {feedback && (
+              <div className="text-center">
+                <span className="text-3xl">
+                  {feedback === "correct" ? "✅" : "❌"}
+                </span>
+                {feedback === "wrong" && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    It&apos;s a <strong>{current.word}</strong>!
+                  </p>
+                )}
+                {recognized && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Heard: "{recognized}"
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex gap-3 flex-wrap justify-center">
+            <Button
+              variant="outline"
+              size="lg"
+              className="rounded-2xl gap-2 font-bold"
+              onClick={() => speakWord(current.word)}
+              data-ocid="games.example_button"
+            >
+              🔊 Example
+            </Button>
+            {hasSpeechRecognition ? (
+              <Button
+                size="lg"
+                disabled={feedback !== null}
+                onClick={startListening}
+                data-ocid="games.say_button"
+                className={`rounded-2xl gap-2 font-bold transition-all ${
+                  isListening
+                    ? "animate-pulse bg-red-500 text-white hover:bg-red-600"
+                    : ""
+                }`}
+                style={
+                  !isListening
+                    ? { background: "oklch(0.55 0.18 264)", color: "#fff" }
+                    : {}
+                }
+              >
+                🎤 {isListening ? "Listening…" : "Say the Word"}
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                disabled={feedback !== null}
+                onClick={manualCorrect}
+                data-ocid="games.isaid_button"
+                className="rounded-2xl gap-2 font-bold"
+                style={{ background: "oklch(0.55 0.18 150)", color: "#fff" }}
+              >
+                ✅ I Said It!
+              </Button>
+            )}
+          </div>
+          {!hasSpeechRecognition && (
+            <p className="text-xs text-muted-foreground text-center px-4">
+              🎙️ Microphone not supported in this browser. Press "I Said It!"
+              after speaking.
+            </p>
+          )}
+        </div>
+      </div>
+    </GameShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Story Builder Game
+// ─────────────────────────────────────────────────────────────
+const STORIES = [
+  {
+    title: "The Lost Kitten",
+    sentences: [
+      "A little kitten got lost in the park.",
+      "She cried loudly for her mother.",
+      "A kind boy heard her crying.",
+      "He picked her up gently and looked for her home.",
+      "Finally, the kitten was back with her family.",
+    ],
+  },
+  {
+    title: "The Magic Seed",
+    sentences: [
+      "A farmer planted a tiny seed in the ground.",
+      "Every day he watered it with care.",
+      "After a week, a small green shoot appeared.",
+      "The shoot grew taller and taller.",
+      "One morning, a beautiful flower bloomed.",
+    ],
+  },
+  {
+    title: "Rainy Day",
+    sentences: [
+      "Dark clouds filled the sky.",
+      "Thunder rumbled and lightning flashed.",
+      "Rain began to pour down heavily.",
+      "The children ran inside the school.",
+      "They watched the rain through the window happily.",
+    ],
+  },
+  {
+    title: "The Helpful Robot",
+    sentences: [
+      "A small robot lived in a big city.",
+      "Every morning it woke up early.",
+      "It helped old people cross the road.",
+      "It picked up litter from the streets.",
+      "Everyone in the city loved the little robot.",
+    ],
+  },
+  {
+    title: "The Big Race",
+    sentences: [
+      "All the animals gathered for a big race.",
+      "The rabbit ran very fast at the start.",
+      "The tortoise walked slowly but steadily.",
+      "The rabbit took a nap under a tree.",
+      "The tortoise crossed the finish line first and won.",
+    ],
+  },
+];
+
+function StoryArrangeGame({
+  studentId,
+  onBack,
+  onDone,
+}: {
+  studentId: string;
+  onBack: () => void;
+  onDone: (stars: number, score: number, total: number) => void;
+}) {
+  const meta = GAMES[12];
+  const TOTAL = STORIES.length;
+  const [screen, setScreen] = useState<GameScreen>("start");
+  const [round, setRound] = useState(0);
+  const [score, setScore] = useState(0);
+  const [stars, setStars] = useState(0);
+  const [shuffled, setShuffled] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
+
+  const story = STORIES[round];
+
+  const buildRound = useCallback((r: number) => {
+    setShuffled(shuffleArray(STORIES[r].sentences));
+    setSelected([]);
+    setFeedback(null);
+  }, []);
+
+  const init = useCallback(() => {
+    setRound(0);
+    setScore(0);
+    setStars(0);
+    buildRound(0);
+  }, [buildRound]);
+
+  const tapSentence = (sentence: string) => {
+    if (feedback !== null) return;
+    const alreadyIdx = selected.indexOf(sentence);
+    if (alreadyIdx >= 0) {
+      setSelected((s) => s.filter((_, i) => i !== alreadyIdx));
+      return;
+    }
+    const newSelected = [...selected, sentence];
+    setSelected(newSelected);
+
+    if (newSelected.length === story.sentences.length) {
+      const correct = newSelected.join("|") === story.sentences.join("|");
+      setFeedback(correct ? "correct" : "wrong");
+      if (correct) gameAudioRef.current?.playCorrect();
+      else gameAudioRef.current?.playWrong();
+      const newScore = correct ? score + 1 : score;
+      if (correct) setScore((s) => s + 1);
+      setTimeout(() => {
+        const nextRound = round + 1;
+        if (nextRound >= TOTAL) {
+          const s = calcStars(newScore, TOTAL);
+          setStars(s);
+          saveScore(meta.id, studentId, s);
+          if (s >= 2) gameAudioRef.current?.playWin();
+          else gameAudioRef.current?.playGameOver();
+          setScreen("end");
+          onDone(s, newScore, TOTAL);
+        } else {
+          setRound(nextRound);
+          buildRound(nextRound);
+        }
+      }, 1500);
+    }
+  };
+
+  const remaining = shuffled.filter((s) => !selected.includes(s));
+
+  return (
+    <GameShell
+      meta={meta}
+      screen={screen}
+      stars={stars}
+      score={score}
+      total={TOTAL}
+      onStart={() => {
+        init();
+        setScreen("play");
+      }}
+      onPlayAgain={() => {
+        init();
+        setScreen("play");
+      }}
+      onBack={onBack}
+    >
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            data-ocid="games.back_button"
+          >
+            <ArrowLeft className="w-4 h-4" /> Games
+          </button>
+          <span className="text-sm font-semibold">
+            Story {round + 1}/{TOTAL} · ✅ {score}
+          </span>
+        </div>
+
+        <h2 className="text-xl font-extrabold text-center mb-1">
+          {meta.emoji} {meta.name}
+        </h2>
+        <p className="text-center text-base font-semibold text-muted-foreground mb-4">
+          📖 {story.title}
+        </p>
+
+        {/* Selected sentences (built story) */}
+        <div
+          className="bg-card border-2 rounded-2xl p-3 mb-4 min-h-[80px] max-w-lg mx-auto"
+          style={{
+            borderColor:
+              feedback === "correct"
+                ? "oklch(0.65 0.18 150)"
+                : feedback === "wrong"
+                  ? "oklch(0.55 0.2 25)"
+                  : "oklch(0.55 0.15 264)",
+          }}
+        >
+          {selected.length === 0 ? (
+            <p className="text-sm text-muted-foreground italic text-center py-2">
+              Tap sentences below to build the story…
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {selected.map((s, idx) => (
+                <button
+                  key={`sel-${s.slice(0, 20)}`}
+                  type="button"
+                  onClick={() => tapSentence(s)}
+                  disabled={feedback !== null}
+                  className="text-left text-sm bg-primary/10 hover:bg-primary/20 rounded-xl px-3 py-2 font-medium transition-colors"
+                  data-ocid={`games.story_selected.${idx + 1}`}
+                >
+                  <span className="text-muted-foreground mr-2">{idx + 1}.</span>
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          {feedback && (
+            <div className="text-center mt-2">
+              <span className="text-2xl">
+                {feedback === "correct"
+                  ? "✅ Perfect order!"
+                  : "❌ Not quite – try again next story!"}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Remaining sentence tiles */}
+        <div className="flex flex-col gap-2 max-w-lg mx-auto">
+          {remaining.map((s, idx) => (
+            <button
+              key={`tile-${s.slice(0, 20)}`}
+              type="button"
+              onClick={() => tapSentence(s)}
+              disabled={feedback !== null}
+              className="text-left text-sm bg-card border-2 border-border hover:border-primary rounded-xl px-3 py-2 font-medium transition-colors disabled:opacity-50"
+              data-ocid={`games.story_tile.${idx + 1}`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+    </GameShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Hindi Learning Card
+// ─────────────────────────────────────────────────────────────
+function HindiLearningCard({ onPlay }: { onPlay: () => void }) {
+  return (
+    <button
+      type="button"
+      className="w-full rounded-3xl p-6 mb-6 flex flex-col sm:flex-row items-center gap-5 shadow-lg border-2 hover:-translate-y-1 transition-all text-left"
+      style={{
+        background:
+          "linear-gradient(135deg, oklch(0.97 0.05 30) 0%, oklch(0.96 0.06 50) 50%, oklch(0.97 0.04 20) 100%)",
+        borderColor: "oklch(0.78 0.15 30)",
+      }}
+      onClick={onPlay}
+      data-ocid="games.hindi_hub.card"
+    >
+      <div
+        className="text-7xl shrink-0 rounded-2xl p-3 shadow-md"
+        style={{ background: "oklch(0.92 0.12 30)" }}
+      >
+        🇮🇳
+      </div>
+      <div className="flex-1 text-center sm:text-left">
+        <div className="flex items-center gap-2 justify-center sm:justify-start mb-1">
+          <h3
+            className="text-2xl font-extrabold"
+            style={{ color: "oklch(0.35 0.18 30)" }}
+          >
+            हिंदी सीखो
+          </h3>
+          <span
+            className="text-xs font-bold px-2 py-0.5 rounded-full text-white"
+            style={{ background: "oklch(0.6 0.2 30)" }}
+          >
+            नया!
+          </span>
+        </div>
+        <p className="text-sm text-muted-foreground mb-3">
+          Varnamala, vocabulary, family, greetings &amp; more — all in
+          Devanagari script with audio!
+        </p>
+        <span
+          className="inline-block rounded-2xl font-extrabold text-base px-8 py-3 text-white shadow transition-all"
+          style={{
+            background:
+              "linear-gradient(135deg, oklch(0.58 0.2 30) 0%, oklch(0.62 0.2 50) 100%)",
+            boxShadow: "0 4px 16px oklch(0.58 0.2 30 / 0.35)",
+          }}
+          data-ocid="games.hindi_hub.play_button"
+        >
+          📖 Hindi Learning Hub
+        </span>
+      </div>
+    </button>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Game Permission Gate
+// ─────────────────────────────────────────────────────────────
+type PermissionStatus =
+  | "idle"
+  | "requesting"
+  | "granted"
+  | "denied"
+  | "skipped";
+
+function useGamePermissions(): {
+  status: PermissionStatus;
+  requestPermissions: () => Promise<void>;
+  skip: () => void;
+} {
+  const SESSION_KEY = "edur_game_permissions_resolved";
+
+  const [status, setStatus] = useState<PermissionStatus>(() => {
+    try {
+      const stored = sessionStorage.getItem(SESSION_KEY);
+      if (stored === "granted") return "granted";
+      if (stored === "denied") return "denied";
+      if (stored === "skipped") return "skipped";
+    } catch {
+      // sessionStorage unavailable
+    }
+    return "idle";
+  });
+
+  // On first mount, check if permissions already granted via Permissions API
+  useEffect(() => {
+    if (status !== "idle") return;
+    const checkExisting = async () => {
+      try {
+        if (!navigator.permissions) return;
+        const [mic, cam] = await Promise.all([
+          navigator.permissions.query({ name: "microphone" as PermissionName }),
+          navigator.permissions.query({ name: "camera" as PermissionName }),
+        ]);
+        if (mic.state === "granted" && cam.state === "granted") {
+          setStatus("granted");
+          try {
+            sessionStorage.setItem(SESSION_KEY, "granted");
+          } catch {
+            /* noop */
+          }
+        }
+      } catch {
+        // permissions API not supported — show dialog
+      }
+    };
+    checkExisting();
+  }, [status]);
+
+  const requestPermissions = async () => {
+    setStatus("requesting");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: true,
+      });
+      // Stop tracks immediately — we only needed the permission prompt
+      for (const t of stream.getTracks()) t.stop();
+      setStatus("granted");
+      try {
+        sessionStorage.setItem(SESSION_KEY, "granted");
+      } catch {
+        /* noop */
+      }
+    } catch {
+      setStatus("denied");
+      try {
+        sessionStorage.setItem(SESSION_KEY, "denied");
+      } catch {
+        /* noop */
+      }
+    }
+  };
+
+  const skip = () => {
+    setStatus("skipped");
+    try {
+      sessionStorage.setItem(SESSION_KEY, "skipped");
+    } catch {
+      /* noop */
+    }
+  };
+
+  return { status, requestPermissions, skip };
+}
+
+function GamePermissionGate({ children }: { children: ReactNode }) {
+  const { status, requestPermissions, skip } = useGamePermissions();
+
+  if (status === "granted" || status === "skipped") {
+    return <>{children}</>;
+  }
+
+  if (status === "requesting") {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[320px] gap-4 p-6">
+        <div className="text-5xl animate-bounce">🎤</div>
+        <p className="text-center font-semibold text-foreground text-lg">
+          Asking your browser for permission…
+        </p>
+        <p className="text-center text-muted-foreground text-sm">
+          Please click <strong>Allow</strong> when your browser shows the popup!
+        </p>
+      </div>
+    );
+  }
+
+  if (status === "denied") {
+    return (
+      <div
+        className="rounded-2xl border-2 border-dashed p-6 max-w-md mx-auto mt-6 text-center space-y-4"
+        style={{
+          borderColor: "oklch(0.75 0.18 30)",
+          background: "oklch(0.98 0.03 30 / 0.4)",
+        }}
+      >
+        <div className="text-5xl">😕</div>
+        <h2 className="text-xl font-bold text-foreground">
+          Microphone & Camera Blocked
+        </h2>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          It looks like your browser blocked access. To enable speaking games,
+          tap the 🔒 lock icon in your browser's address bar, then set{" "}
+          <strong>Microphone</strong> and <strong>Camera</strong> to{" "}
+          <em>Allow</em> and reload the page.
+        </p>
+        <button
+          type="button"
+          onClick={skip}
+          className="mt-2 w-full rounded-xl py-3 px-4 font-semibold text-sm border-2 transition-all"
+          style={{
+            borderColor: "oklch(0.75 0.18 30)",
+            color: "oklch(0.45 0.18 30)",
+            background: "transparent",
+          }}
+          data-ocid="games.permission_continue_without"
+        >
+          ▶ Continue without mic/camera
+        </button>
+      </div>
+    );
+  }
+
+  // idle — show the friendly permission card
+  return (
+    <div className="flex items-center justify-center min-h-[60vh] p-4">
+      <div
+        className="rounded-3xl shadow-xl max-w-sm w-full overflow-hidden"
+        style={{
+          background:
+            "linear-gradient(135deg, oklch(0.95 0.08 264) 0%, oklch(0.97 0.06 200) 50%, oklch(0.95 0.06 150) 100%)",
+        }}
+      >
+        {/* Colorful top stripe */}
+        <div
+          className="h-3 w-full"
+          style={{
+            background:
+              "linear-gradient(90deg, oklch(0.65 0.22 264), oklch(0.65 0.22 200), oklch(0.65 0.22 150), oklch(0.72 0.22 70), oklch(0.65 0.22 30))",
+          }}
+        />
+
+        <div className="p-6 space-y-5 text-center">
+          {/* Emoji row */}
+          <div className="flex justify-center gap-3 text-4xl">
+            <span className="animate-bounce" style={{ animationDelay: "0ms" }}>
+              🎤
+            </span>
+            <span
+              className="animate-bounce"
+              style={{ animationDelay: "150ms" }}
+            >
+              📷
+            </span>
+            <span
+              className="animate-bounce"
+              style={{ animationDelay: "300ms" }}
+            >
+              🎮
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-2xl font-extrabold text-foreground leading-tight">
+              Ready to Play? 🌟
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              For <strong>speaking games</strong> and fun activities,{" "}
+              <strong>EduR</strong> needs access to your{" "}
+              <span style={{ color: "oklch(0.5 0.22 264)" }}>
+                🎤 microphone
+              </span>{" "}
+              and{" "}
+              <span style={{ color: "oklch(0.5 0.22 150)" }}>📷 camera</span>.
+              <br />
+              <br />
+              Tap <strong>Allow Access</strong> and click <strong>Allow</strong>{" "}
+              when your browser asks — it only takes a second!
+            </p>
+          </div>
+
+          {/* Tip box */}
+          <div
+            className="rounded-xl px-4 py-3 text-xs text-left"
+            style={{
+              background: "oklch(0.90 0.05 264 / 0.6)",
+              color: "oklch(0.35 0.12 264)",
+            }}
+          >
+            💡 <strong>Tip:</strong> Permissions are only used while you play.
+            Your mic and camera are never recorded or saved.
+          </div>
+
+          {/* Allow button */}
+          <button
+            type="button"
+            onClick={requestPermissions}
+            className="w-full rounded-2xl py-4 px-6 text-base font-bold text-white shadow-lg transition-transform active:scale-95"
+            style={{
+              background:
+                "linear-gradient(135deg, oklch(0.52 0.22 264) 0%, oklch(0.52 0.22 210) 100%)",
+              boxShadow: "0 4px 20px oklch(0.52 0.22 264 / 0.4)",
+            }}
+            data-ocid="games.permission_allow"
+          >
+            🎤 Allow Access
+          </button>
+
+          {/* Skip link */}
+          <button
+            type="button"
+            onClick={skip}
+            className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground transition-colors"
+            data-ocid="games.permission_skip"
+          >
+            Skip for now (some games may not work)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function LearningGames({
   studentId,
   studentName,
@@ -2723,6 +4333,7 @@ export default function LearningGames({
   studentClass: string;
 }) {
   const level = parseLevel(studentClass);
+  useGameAudio(); // initializes gameAudioRef + background music
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
 
   // Backend scores (personal best per game)
@@ -2896,13 +4507,115 @@ export default function LearningGames({
     );
   }
 
+  if (activeGame === "speak-the-word") {
+    return (
+      <SpeakTheWordGame
+        studentId={studentId}
+        level={level}
+        onBack={handleBack}
+        onDone={(s, sc, t) => handleDone("speak-the-word", s, sc, t)}
+      />
+    );
+  }
+  if (activeGame === "listen-and-spell") {
+    return (
+      <ListenAndSpellGame
+        studentId={studentId}
+        level={level}
+        onBack={handleBack}
+        onDone={(s, sc, t) => handleDone("listen-and-spell", s, sc, t)}
+      />
+    );
+  }
+  if (activeGame === "picture-pronounce") {
+    return (
+      <PicturePronounceGame
+        studentId={studentId}
+        onBack={handleBack}
+        onDone={(s, sc, t) => handleDone("picture-pronounce", s, sc, t)}
+      />
+    );
+  }
+  if (activeGame === "story-arrange") {
+    return (
+      <StoryArrangeGame
+        studentId={studentId}
+        onBack={handleBack}
+        onDone={(s, sc, t) => handleDone("story-arrange", s, sc, t)}
+      />
+    );
+  }
+
+  if (activeGame === ("hindi-hub" as GameId)) {
+    return (
+      <HindiGamesHub
+        studentId={studentId}
+        studentName={studentName}
+        studentClass={studentClass}
+        onBack={handleBack}
+      />
+    );
+  }
+
+  if (activeGame === ("malayalam-hub" as GameId)) {
+    return (
+      <MalayalamGamesHub
+        studentId={studentId}
+        studentName={studentName}
+        studentClass={studentClass}
+        onBack={handleBack}
+      />
+    );
+  }
+
+  if (level === "LKG") {
+    return (
+      <GamePermissionGate>
+        <div className="space-y-8">
+          <LKGGamesHub
+            studentId={studentId}
+            studentName={studentName}
+            studentClass={studentClass}
+          />
+          <div className="border-t border-border pt-6">
+            <p className="text-sm text-muted-foreground mb-4 font-semibold">
+              🎮 More Games
+            </p>
+            <HindiLearningCard
+              onPlay={() => setActiveGame("hindi-hub" as GameId)}
+            />
+            <MalayalamLearningCard
+              onPlay={() => setActiveGame("malayalam-hub" as GameId)}
+            />
+            <GamesHub
+              level={level}
+              myScores={myScores}
+              studentId={studentId}
+              studentClass={studentClass}
+              onPlay={(gameId) => setActiveGame(gameId)}
+            />
+          </div>
+        </div>
+      </GamePermissionGate>
+    );
+  }
   return (
-    <GamesHub
-      level={level}
-      myScores={myScores}
-      studentId={studentId}
-      studentClass={studentClass}
-      onPlay={(gameId) => setActiveGame(gameId)}
-    />
+    <GamePermissionGate>
+      <div className="space-y-8">
+        <HindiLearningCard
+          onPlay={() => setActiveGame("hindi-hub" as GameId)}
+        />
+        <MalayalamLearningCard
+          onPlay={() => setActiveGame("malayalam-hub" as GameId)}
+        />
+        <GamesHub
+          level={level}
+          myScores={myScores}
+          studentId={studentId}
+          studentClass={studentClass}
+          onPlay={(gameId) => setActiveGame(gameId)}
+        />
+      </div>
+    </GamePermissionGate>
   );
 }

@@ -16,6 +16,15 @@ export const CalendarEvent = IDL.Record({
   'type' : IDL.Text,
   'description' : IDL.Text,
 });
+export const DailyTeacherReport = IDL.Record({
+  'id' : IDL.Text,
+  'subject' : IDL.Text,
+  'date' : IDL.Text,
+  'class' : IDL.Text,
+  'submittedAt' : IDL.Text,
+  'reportContent' : IDL.Text,
+  'teacherId' : IDL.Text,
+});
 export const Exam = IDL.Record({
   'id' : IDL.Text,
   'status' : IDL.Text,
@@ -63,6 +72,18 @@ export const FeeRecord = IDL.Record({
   'amount' : IDL.Float64,
   'receiptNumber' : IDL.Text,
 });
+export const FinancialRecord = IDL.Record({
+  'id' : IDL.Text,
+  'isFeeImport' : IDL.Bool,
+  'date' : IDL.Text,
+  'type' : IDL.Text,
+  'description' : IDL.Text,
+  'voucherNumber' : IDL.Text,
+  'addedBy' : IDL.Text,
+  'category' : IDL.Text,
+  'amount' : IDL.Float64,
+  'receiptNumber' : IDL.Text,
+});
 export const Homework = IDL.Record({
   'id' : IDL.Text,
   'title' : IDL.Text,
@@ -107,6 +128,13 @@ export const PortfolioEntry = IDL.Record({
   'description' : IDL.Text,
   'addedBy' : IDL.Text,
 });
+export const VehicleFeeRecord = IDL.Record({
+  'status' : IDL.Text,
+  'updatedDate' : IDL.Text,
+  'updatedBy' : IDL.Text,
+  'receiptNo' : IDL.Text,
+  'amount' : IDL.Text,
+});
 export const Student = IDL.Record({
   'id' : IDL.Text,
   'class' : IDL.Text,
@@ -117,6 +145,7 @@ export const Student = IDL.Record({
   'teacherId' : IDL.Text,
   'photo' : IDL.Text,
   'rollNo' : IDL.Text,
+  'vehicleFeeStatus' : IDL.Opt(VehicleFeeRecord),
   'parentName' : IDL.Text,
 });
 export const StudentAttendance = IDL.Record({
@@ -217,11 +246,14 @@ export const AuthWithClassResult = IDL.Record({
 
 export const idlService = IDL.Service({
   'addCalendarEvent' : IDL.Func([CalendarEvent], [], []),
+  'addDailyReport' : IDL.Func([DailyTeacherReport], [IDL.Bool], []),
   'addExam' : IDL.Func([Exam], [], []),
   'addExamAttempt' : IDL.Func([ExamAttempt], [], []),
   'addExamResult' : IDL.Func([ExamResult], [], []),
   'addFeeRecord' : IDL.Func([FeeRecord], [], []),
+  'addFinancialRecord' : IDL.Func([FinancialRecord], [], []),
   'addHomework' : IDL.Func([Homework], [], []),
+  'addLeave' : IDL.Func([LeaveApplication], [], []),
   'addLeaveApplication' : IDL.Func([LeaveApplication], [], []),
   'addNotification' : IDL.Func([Notification], [], []),
   'addPortfolioEntry' : IDL.Func([PortfolioEntry], [], []),
@@ -232,11 +264,14 @@ export const idlService = IDL.Service({
   'addTeacherAttendance' : IDL.Func([TeacherAttendance], [], []),
   'addTimetable' : IDL.Func([Timetable], [], []),
   'deleteCalendarEvent' : IDL.Func([IDL.Text], [], []),
+  'deleteDailyReport' : IDL.Func([IDL.Text], [IDL.Bool], []),
   'deleteExam' : IDL.Func([IDL.Text], [], []),
   'deleteExamAttempt' : IDL.Func([IDL.Text], [], []),
   'deleteExamResult' : IDL.Func([IDL.Text], [], []),
   'deleteFeeRecord' : IDL.Func([IDL.Text], [], []),
+  'deleteFinancialRecord' : IDL.Func([IDL.Text], [], []),
   'deleteHomework' : IDL.Func([IDL.Text], [], []),
+  'deleteLeave' : IDL.Func([IDL.Text], [], []),
   'deleteLeaveApplication' : IDL.Func([IDL.Text], [], []),
   'deleteNotification' : IDL.Func([IDL.Text], [], []),
   'deletePortfolioEntry' : IDL.Func([IDL.Text], [], []),
@@ -247,16 +282,24 @@ export const idlService = IDL.Service({
   'deleteTeacherAttendance' : IDL.Func([IDL.Text], [], []),
   'deleteTimetable' : IDL.Func([IDL.Text], [], []),
   'getAllCalendarEvents' : IDL.Func([], [IDL.Vec(CalendarEvent)], ['query']),
+  'getAllDailyReports' : IDL.Func([], [IDL.Vec(DailyTeacherReport)], ['query']),
   'getAllExamAttempts' : IDL.Func([], [IDL.Vec(ExamAttempt)], ['query']),
   'getAllExamResults' : IDL.Func([], [IDL.Vec(ExamResult)], ['query']),
   'getAllExams' : IDL.Func([], [IDL.Vec(Exam)], ['query']),
   'getAllFeeRecords' : IDL.Func([], [IDL.Vec(FeeRecord)], ['query']),
+  'getAllFees' : IDL.Func([], [IDL.Vec(FeeRecord)], ['query']),
+  'getAllFinancialRecords' : IDL.Func(
+      [],
+      [IDL.Vec(FinancialRecord)],
+      ['query'],
+    ),
   'getAllHomework' : IDL.Func([], [IDL.Vec(Homework)], ['query']),
   'getAllLeaveApplications' : IDL.Func(
       [],
       [IDL.Vec(LeaveApplication)],
       ['query'],
     ),
+  'getAllLeaves' : IDL.Func([], [IDL.Vec(LeaveApplication)], ['query']),
   'getAllNotifications' : IDL.Func([], [IDL.Vec(Notification)], ['query']),
   'getAllPortfolioEntries' : IDL.Func([], [IDL.Vec(PortfolioEntry)], ['query']),
   'getAllStudentAttendance' : IDL.Func(
@@ -273,6 +316,16 @@ export const idlService = IDL.Service({
     ),
   'getAllTeachers' : IDL.Func([], [IDL.Vec(Teacher)], ['query']),
   'getAllTimetables' : IDL.Func([], [IDL.Vec(Timetable)], ['query']),
+  'getDailyReportsByDate' : IDL.Func(
+      [IDL.Text],
+      [IDL.Vec(DailyTeacherReport)],
+      ['query'],
+    ),
+  'getDailyReportsByTeacher' : IDL.Func(
+      [IDL.Text],
+      [IDL.Vec(DailyTeacherReport)],
+      ['query'],
+    ),
   'getGameLeaderboard' : IDL.Func(
       [IDL.Text, IDL.Text],
       [IDL.Vec(GameScore)],
@@ -286,6 +339,11 @@ export const idlService = IDL.Service({
   'getHallTicketDesign' : IDL.Func([], [IDL.Opt(HallTicketDesign)], ['query']),
   'getMyGameScores' : IDL.Func([IDL.Text], [IDL.Vec(GameScore)], ['query']),
   'getPrincipalProfile' : IDL.Func([], [PrincipalProfile], ['query']),
+  'getStudentAttendanceForDate' : IDL.Func(
+      [IDL.Text],
+      [IDL.Vec(StudentAttendance)],
+      ['query'],
+    ),
   'initializeIfNeeded' : IDL.Func([], [], []),
   'initializeStudents' : IDL.Func([], [], ['oneway']),
   'initializeTeachers' : IDL.Func([], [], ['oneway']),
@@ -308,11 +366,22 @@ export const idlService = IDL.Service({
   'saveHallTicketDesign' : IDL.Func([HallTicketDesign], [], []),
   'savePrincipalProfile' : IDL.Func([PrincipalProfile], [], []),
   'updateCalendarEvent' : IDL.Func([IDL.Text, CalendarEvent], [IDL.Bool], []),
+  'updateDailyReport' : IDL.Func(
+      [IDL.Text, DailyTeacherReport],
+      [IDL.Bool],
+      [],
+    ),
   'updateExam' : IDL.Func([IDL.Text, Exam], [IDL.Bool], []),
   'updateExamAttempt' : IDL.Func([IDL.Text, ExamAttempt], [IDL.Bool], []),
   'updateExamResult' : IDL.Func([IDL.Text, ExamResult], [IDL.Bool], []),
   'updateFeeRecord' : IDL.Func([IDL.Text, FeeRecord], [IDL.Bool], []),
+  'updateFinancialRecord' : IDL.Func(
+      [IDL.Text, FinancialRecord],
+      [IDL.Bool],
+      [],
+    ),
   'updateHomework' : IDL.Func([IDL.Text, Homework], [IDL.Bool], []),
+  'updateLeave' : IDL.Func([IDL.Text, LeaveApplication], [IDL.Bool], []),
   'updateLeaveApplication' : IDL.Func(
       [IDL.Text, LeaveApplication],
       [IDL.Bool],
@@ -334,6 +403,11 @@ export const idlService = IDL.Service({
       [],
     ),
   'updateTimetable' : IDL.Func([IDL.Text, Timetable], [IDL.Bool], []),
+  'updateVehicleFee' : IDL.Func(
+      [IDL.Text, IDL.Text, IDL.Text, IDL.Text, IDL.Text, IDL.Text],
+      [IDL.Bool],
+      [],
+    ),
 });
 
 export const idlInitArgs = [];
@@ -346,6 +420,15 @@ export const idlFactory = ({ IDL }) => {
     'createdBy' : IDL.Text,
     'type' : IDL.Text,
     'description' : IDL.Text,
+  });
+  const DailyTeacherReport = IDL.Record({
+    'id' : IDL.Text,
+    'subject' : IDL.Text,
+    'date' : IDL.Text,
+    'class' : IDL.Text,
+    'submittedAt' : IDL.Text,
+    'reportContent' : IDL.Text,
+    'teacherId' : IDL.Text,
   });
   const Exam = IDL.Record({
     'id' : IDL.Text,
@@ -394,6 +477,18 @@ export const idlFactory = ({ IDL }) => {
     'amount' : IDL.Float64,
     'receiptNumber' : IDL.Text,
   });
+  const FinancialRecord = IDL.Record({
+    'id' : IDL.Text,
+    'isFeeImport' : IDL.Bool,
+    'date' : IDL.Text,
+    'type' : IDL.Text,
+    'description' : IDL.Text,
+    'voucherNumber' : IDL.Text,
+    'addedBy' : IDL.Text,
+    'category' : IDL.Text,
+    'amount' : IDL.Float64,
+    'receiptNumber' : IDL.Text,
+  });
   const Homework = IDL.Record({
     'id' : IDL.Text,
     'title' : IDL.Text,
@@ -438,6 +533,13 @@ export const idlFactory = ({ IDL }) => {
     'description' : IDL.Text,
     'addedBy' : IDL.Text,
   });
+  const VehicleFeeRecord = IDL.Record({
+    'status' : IDL.Text,
+    'updatedDate' : IDL.Text,
+    'updatedBy' : IDL.Text,
+    'receiptNo' : IDL.Text,
+    'amount' : IDL.Text,
+  });
   const Student = IDL.Record({
     'id' : IDL.Text,
     'class' : IDL.Text,
@@ -448,6 +550,7 @@ export const idlFactory = ({ IDL }) => {
     'teacherId' : IDL.Text,
     'photo' : IDL.Text,
     'rollNo' : IDL.Text,
+    'vehicleFeeStatus' : IDL.Opt(VehicleFeeRecord),
     'parentName' : IDL.Text,
   });
   const StudentAttendance = IDL.Record({
@@ -548,11 +651,14 @@ export const idlFactory = ({ IDL }) => {
   
   return IDL.Service({
     'addCalendarEvent' : IDL.Func([CalendarEvent], [], []),
+    'addDailyReport' : IDL.Func([DailyTeacherReport], [IDL.Bool], []),
     'addExam' : IDL.Func([Exam], [], []),
     'addExamAttempt' : IDL.Func([ExamAttempt], [], []),
     'addExamResult' : IDL.Func([ExamResult], [], []),
     'addFeeRecord' : IDL.Func([FeeRecord], [], []),
+    'addFinancialRecord' : IDL.Func([FinancialRecord], [], []),
     'addHomework' : IDL.Func([Homework], [], []),
+    'addLeave' : IDL.Func([LeaveApplication], [], []),
     'addLeaveApplication' : IDL.Func([LeaveApplication], [], []),
     'addNotification' : IDL.Func([Notification], [], []),
     'addPortfolioEntry' : IDL.Func([PortfolioEntry], [], []),
@@ -563,11 +669,14 @@ export const idlFactory = ({ IDL }) => {
     'addTeacherAttendance' : IDL.Func([TeacherAttendance], [], []),
     'addTimetable' : IDL.Func([Timetable], [], []),
     'deleteCalendarEvent' : IDL.Func([IDL.Text], [], []),
+    'deleteDailyReport' : IDL.Func([IDL.Text], [IDL.Bool], []),
     'deleteExam' : IDL.Func([IDL.Text], [], []),
     'deleteExamAttempt' : IDL.Func([IDL.Text], [], []),
     'deleteExamResult' : IDL.Func([IDL.Text], [], []),
     'deleteFeeRecord' : IDL.Func([IDL.Text], [], []),
+    'deleteFinancialRecord' : IDL.Func([IDL.Text], [], []),
     'deleteHomework' : IDL.Func([IDL.Text], [], []),
+    'deleteLeave' : IDL.Func([IDL.Text], [], []),
     'deleteLeaveApplication' : IDL.Func([IDL.Text], [], []),
     'deleteNotification' : IDL.Func([IDL.Text], [], []),
     'deletePortfolioEntry' : IDL.Func([IDL.Text], [], []),
@@ -578,16 +687,28 @@ export const idlFactory = ({ IDL }) => {
     'deleteTeacherAttendance' : IDL.Func([IDL.Text], [], []),
     'deleteTimetable' : IDL.Func([IDL.Text], [], []),
     'getAllCalendarEvents' : IDL.Func([], [IDL.Vec(CalendarEvent)], ['query']),
+    'getAllDailyReports' : IDL.Func(
+        [],
+        [IDL.Vec(DailyTeacherReport)],
+        ['query'],
+      ),
     'getAllExamAttempts' : IDL.Func([], [IDL.Vec(ExamAttempt)], ['query']),
     'getAllExamResults' : IDL.Func([], [IDL.Vec(ExamResult)], ['query']),
     'getAllExams' : IDL.Func([], [IDL.Vec(Exam)], ['query']),
     'getAllFeeRecords' : IDL.Func([], [IDL.Vec(FeeRecord)], ['query']),
+    'getAllFees' : IDL.Func([], [IDL.Vec(FeeRecord)], ['query']),
+    'getAllFinancialRecords' : IDL.Func(
+        [],
+        [IDL.Vec(FinancialRecord)],
+        ['query'],
+      ),
     'getAllHomework' : IDL.Func([], [IDL.Vec(Homework)], ['query']),
     'getAllLeaveApplications' : IDL.Func(
         [],
         [IDL.Vec(LeaveApplication)],
         ['query'],
       ),
+    'getAllLeaves' : IDL.Func([], [IDL.Vec(LeaveApplication)], ['query']),
     'getAllNotifications' : IDL.Func([], [IDL.Vec(Notification)], ['query']),
     'getAllPortfolioEntries' : IDL.Func(
         [],
@@ -608,6 +729,16 @@ export const idlFactory = ({ IDL }) => {
       ),
     'getAllTeachers' : IDL.Func([], [IDL.Vec(Teacher)], ['query']),
     'getAllTimetables' : IDL.Func([], [IDL.Vec(Timetable)], ['query']),
+    'getDailyReportsByDate' : IDL.Func(
+        [IDL.Text],
+        [IDL.Vec(DailyTeacherReport)],
+        ['query'],
+      ),
+    'getDailyReportsByTeacher' : IDL.Func(
+        [IDL.Text],
+        [IDL.Vec(DailyTeacherReport)],
+        ['query'],
+      ),
     'getGameLeaderboard' : IDL.Func(
         [IDL.Text, IDL.Text],
         [IDL.Vec(GameScore)],
@@ -625,6 +756,11 @@ export const idlFactory = ({ IDL }) => {
       ),
     'getMyGameScores' : IDL.Func([IDL.Text], [IDL.Vec(GameScore)], ['query']),
     'getPrincipalProfile' : IDL.Func([], [PrincipalProfile], ['query']),
+    'getStudentAttendanceForDate' : IDL.Func(
+        [IDL.Text],
+        [IDL.Vec(StudentAttendance)],
+        ['query'],
+      ),
     'initializeIfNeeded' : IDL.Func([], [], []),
     'initializeStudents' : IDL.Func([], [], ['oneway']),
     'initializeTeachers' : IDL.Func([], [], ['oneway']),
@@ -647,11 +783,22 @@ export const idlFactory = ({ IDL }) => {
     'saveHallTicketDesign' : IDL.Func([HallTicketDesign], [], []),
     'savePrincipalProfile' : IDL.Func([PrincipalProfile], [], []),
     'updateCalendarEvent' : IDL.Func([IDL.Text, CalendarEvent], [IDL.Bool], []),
+    'updateDailyReport' : IDL.Func(
+        [IDL.Text, DailyTeacherReport],
+        [IDL.Bool],
+        [],
+      ),
     'updateExam' : IDL.Func([IDL.Text, Exam], [IDL.Bool], []),
     'updateExamAttempt' : IDL.Func([IDL.Text, ExamAttempt], [IDL.Bool], []),
     'updateExamResult' : IDL.Func([IDL.Text, ExamResult], [IDL.Bool], []),
     'updateFeeRecord' : IDL.Func([IDL.Text, FeeRecord], [IDL.Bool], []),
+    'updateFinancialRecord' : IDL.Func(
+        [IDL.Text, FinancialRecord],
+        [IDL.Bool],
+        [],
+      ),
     'updateHomework' : IDL.Func([IDL.Text, Homework], [IDL.Bool], []),
+    'updateLeave' : IDL.Func([IDL.Text, LeaveApplication], [IDL.Bool], []),
     'updateLeaveApplication' : IDL.Func(
         [IDL.Text, LeaveApplication],
         [IDL.Bool],
@@ -677,6 +824,11 @@ export const idlFactory = ({ IDL }) => {
         [],
       ),
     'updateTimetable' : IDL.Func([IDL.Text, Timetable], [IDL.Bool], []),
+    'updateVehicleFee' : IDL.Func(
+        [IDL.Text, IDL.Text, IDL.Text, IDL.Text, IDL.Text, IDL.Text],
+        [IDL.Bool],
+        [],
+      ),
   });
 };
 

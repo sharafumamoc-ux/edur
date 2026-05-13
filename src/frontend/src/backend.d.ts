@@ -28,6 +28,22 @@ export interface PrincipalProfile {
     phone: string;
     photo: string;
 }
+export interface DailyTeacherReport {
+    id: string;
+    subject: string;
+    date: string;
+    class: string;
+    submittedAt: string;
+    reportContent: string;
+    teacherId: string;
+}
+export interface VehicleFeeRecord {
+    status: string;
+    updatedDate: string;
+    updatedBy: string;
+    receiptNo: string;
+    amount: string;
+}
 export interface StudentAttendance {
     id: string;
     status: string;
@@ -72,6 +88,18 @@ export interface Timetable {
     updatedAt: string;
     updatedBy: string;
     scheduleJson: string;
+}
+export interface FinancialRecord {
+    id: string;
+    isFeeImport: boolean;
+    date: string;
+    type: string;
+    description: string;
+    voucherNumber: string;
+    addedBy: string;
+    category: string;
+    amount: number;
+    receiptNumber: string;
 }
 export interface TeacherAttendance {
     id: string;
@@ -211,15 +239,19 @@ export interface Student {
     teacherId: string;
     photo: string;
     rollNo: string;
+    vehicleFeeStatus?: VehicleFeeRecord;
     parentName: string;
 }
 export interface backendInterface {
     addCalendarEvent(event: CalendarEvent): Promise<void>;
+    addDailyReport(report: DailyTeacherReport): Promise<boolean>;
     addExam(exam: Exam): Promise<void>;
     addExamAttempt(attempt: ExamAttempt): Promise<void>;
     addExamResult(result: ExamResult): Promise<void>;
     addFeeRecord(record: FeeRecord): Promise<void>;
+    addFinancialRecord(record: FinancialRecord): Promise<void>;
     addHomework(assignment: Homework): Promise<void>;
+    addLeave(application: LeaveApplication): Promise<void>;
     addLeaveApplication(application: LeaveApplication): Promise<void>;
     addNotification(notification: Notification): Promise<void>;
     addPortfolioEntry(entry: PortfolioEntry): Promise<void>;
@@ -230,11 +262,14 @@ export interface backendInterface {
     addTeacherAttendance(attendance: TeacherAttendance): Promise<void>;
     addTimetable(timetable: Timetable): Promise<void>;
     deleteCalendarEvent(id: string): Promise<void>;
+    deleteDailyReport(id: string): Promise<boolean>;
     deleteExam(id: string): Promise<void>;
     deleteExamAttempt(id: string): Promise<void>;
     deleteExamResult(id: string): Promise<void>;
     deleteFeeRecord(id: string): Promise<void>;
+    deleteFinancialRecord(id: string): Promise<void>;
     deleteHomework(id: string): Promise<void>;
+    deleteLeave(id: string): Promise<void>;
     deleteLeaveApplication(id: string): Promise<void>;
     deleteNotification(id: string): Promise<void>;
     deletePortfolioEntry(id: string): Promise<void>;
@@ -245,12 +280,16 @@ export interface backendInterface {
     deleteTeacherAttendance(id: string): Promise<void>;
     deleteTimetable(id: string): Promise<void>;
     getAllCalendarEvents(): Promise<Array<CalendarEvent>>;
+    getAllDailyReports(): Promise<Array<DailyTeacherReport>>;
     getAllExamAttempts(): Promise<Array<ExamAttempt>>;
     getAllExamResults(): Promise<Array<ExamResult>>;
     getAllExams(): Promise<Array<Exam>>;
     getAllFeeRecords(): Promise<Array<FeeRecord>>;
+    getAllFees(): Promise<Array<FeeRecord>>;
+    getAllFinancialRecords(): Promise<Array<FinancialRecord>>;
     getAllHomework(): Promise<Array<Homework>>;
     getAllLeaveApplications(): Promise<Array<LeaveApplication>>;
+    getAllLeaves(): Promise<Array<LeaveApplication>>;
     getAllNotifications(): Promise<Array<Notification>>;
     getAllPortfolioEntries(): Promise<Array<PortfolioEntry>>;
     getAllStudentAttendance(): Promise<Array<StudentAttendance>>;
@@ -259,11 +298,14 @@ export interface backendInterface {
     getAllTeacherAttendance(): Promise<Array<TeacherAttendance>>;
     getAllTeachers(): Promise<Array<Teacher>>;
     getAllTimetables(): Promise<Array<Timetable>>;
+    getDailyReportsByDate(date: string): Promise<Array<DailyTeacherReport>>;
+    getDailyReportsByTeacher(teacherId: string): Promise<Array<DailyTeacherReport>>;
     getGameLeaderboard(gameId: string, class: string): Promise<Array<GameScore>>;
     getGameScoresForStudent(studentId: string): Promise<Array<GameScore>>;
     getHallTicketDesign(): Promise<HallTicketDesign | null>;
     getMyGameScores(studentId: string): Promise<Array<GameScore>>;
     getPrincipalProfile(): Promise<PrincipalProfile>;
+    getStudentAttendanceForDate(date: string): Promise<Array<StudentAttendance>>;
     initializeIfNeeded(): Promise<void>;
     initializeStudents(): Promise<void>;
     initializeTeachers(): Promise<void>;
@@ -274,11 +316,14 @@ export interface backendInterface {
     saveHallTicketDesign(newDesign: HallTicketDesign): Promise<void>;
     savePrincipalProfile(profile: PrincipalProfile): Promise<void>;
     updateCalendarEvent(id: string, event: CalendarEvent): Promise<boolean>;
+    updateDailyReport(id: string, report: DailyTeacherReport): Promise<boolean>;
     updateExam(id: string, exam: Exam): Promise<boolean>;
     updateExamAttempt(id: string, attempt: ExamAttempt): Promise<boolean>;
     updateExamResult(id: string, result: ExamResult): Promise<boolean>;
     updateFeeRecord(id: string, record: FeeRecord): Promise<boolean>;
+    updateFinancialRecord(id: string, record: FinancialRecord): Promise<boolean>;
     updateHomework(id: string, assignment: Homework): Promise<boolean>;
+    updateLeave(id: string, application: LeaveApplication): Promise<boolean>;
     updateLeaveApplication(id: string, application: LeaveApplication): Promise<boolean>;
     updateNotification(id: string, notification: Notification): Promise<boolean>;
     updatePortfolioEntry(id: string, entry: PortfolioEntry): Promise<boolean>;
@@ -288,4 +333,5 @@ export interface backendInterface {
     updateTeacher(id: string, teacher: Teacher): Promise<boolean>;
     updateTeacherAttendance(id: string, attendance: TeacherAttendance): Promise<boolean>;
     updateTimetable(id: string, timetable: Timetable): Promise<boolean>;
+    updateVehicleFee(studentId: string, status: string, amount: string, receiptNo: string, updatedBy: string, updatedDate: string): Promise<boolean>;
 }

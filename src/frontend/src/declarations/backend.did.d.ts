@@ -25,6 +25,15 @@ export interface CalendarEvent {
   'type' : string,
   'description' : string,
 }
+export interface DailyTeacherReport {
+  'id' : string,
+  'subject' : string,
+  'date' : string,
+  'class' : string,
+  'submittedAt' : string,
+  'reportContent' : string,
+  'teacherId' : string,
+}
 export interface Exam {
   'id' : string,
   'status' : string,
@@ -67,6 +76,18 @@ export interface FeeRecord {
   'receiptNumber' : string,
 }
 export type FeeStatus = string;
+export interface FinancialRecord {
+  'id' : string,
+  'isFeeImport' : boolean,
+  'date' : string,
+  'type' : string,
+  'description' : string,
+  'voucherNumber' : string,
+  'addedBy' : string,
+  'category' : string,
+  'amount' : number,
+  'receiptNumber' : string,
+}
 export interface GameScore {
   'id' : string,
   'total' : bigint,
@@ -156,6 +177,7 @@ export interface Student {
   'teacherId' : string,
   'photo' : string,
   'rollNo' : string,
+  'vehicleFeeStatus' : [] | [VehicleFeeRecord],
   'parentName' : string,
 }
 export interface StudentAttendance {
@@ -212,13 +234,23 @@ export interface Timetable {
   'updatedBy' : string,
   'scheduleJson' : string,
 }
+export interface VehicleFeeRecord {
+  'status' : string,
+  'updatedDate' : string,
+  'updatedBy' : string,
+  'receiptNo' : string,
+  'amount' : string,
+}
 export interface _SERVICE {
   'addCalendarEvent' : ActorMethod<[CalendarEvent], undefined>,
+  'addDailyReport' : ActorMethod<[DailyTeacherReport], boolean>,
   'addExam' : ActorMethod<[Exam], undefined>,
   'addExamAttempt' : ActorMethod<[ExamAttempt], undefined>,
   'addExamResult' : ActorMethod<[ExamResult], undefined>,
   'addFeeRecord' : ActorMethod<[FeeRecord], undefined>,
+  'addFinancialRecord' : ActorMethod<[FinancialRecord], undefined>,
   'addHomework' : ActorMethod<[Homework], undefined>,
+  'addLeave' : ActorMethod<[LeaveApplication], undefined>,
   'addLeaveApplication' : ActorMethod<[LeaveApplication], undefined>,
   'addNotification' : ActorMethod<[Notification], undefined>,
   'addPortfolioEntry' : ActorMethod<[PortfolioEntry], undefined>,
@@ -229,11 +261,14 @@ export interface _SERVICE {
   'addTeacherAttendance' : ActorMethod<[TeacherAttendance], undefined>,
   'addTimetable' : ActorMethod<[Timetable], undefined>,
   'deleteCalendarEvent' : ActorMethod<[string], undefined>,
+  'deleteDailyReport' : ActorMethod<[string], boolean>,
   'deleteExam' : ActorMethod<[string], undefined>,
   'deleteExamAttempt' : ActorMethod<[string], undefined>,
   'deleteExamResult' : ActorMethod<[string], undefined>,
   'deleteFeeRecord' : ActorMethod<[string], undefined>,
+  'deleteFinancialRecord' : ActorMethod<[string], undefined>,
   'deleteHomework' : ActorMethod<[string], undefined>,
+  'deleteLeave' : ActorMethod<[string], undefined>,
   'deleteLeaveApplication' : ActorMethod<[string], undefined>,
   'deleteNotification' : ActorMethod<[string], undefined>,
   'deletePortfolioEntry' : ActorMethod<[string], undefined>,
@@ -244,12 +279,16 @@ export interface _SERVICE {
   'deleteTeacherAttendance' : ActorMethod<[string], undefined>,
   'deleteTimetable' : ActorMethod<[string], undefined>,
   'getAllCalendarEvents' : ActorMethod<[], Array<CalendarEvent>>,
+  'getAllDailyReports' : ActorMethod<[], Array<DailyTeacherReport>>,
   'getAllExamAttempts' : ActorMethod<[], Array<ExamAttempt>>,
   'getAllExamResults' : ActorMethod<[], Array<ExamResult>>,
   'getAllExams' : ActorMethod<[], Array<Exam>>,
   'getAllFeeRecords' : ActorMethod<[], Array<FeeRecord>>,
+  'getAllFees' : ActorMethod<[], Array<FeeRecord>>,
+  'getAllFinancialRecords' : ActorMethod<[], Array<FinancialRecord>>,
   'getAllHomework' : ActorMethod<[], Array<Homework>>,
   'getAllLeaveApplications' : ActorMethod<[], Array<LeaveApplication>>,
+  'getAllLeaves' : ActorMethod<[], Array<LeaveApplication>>,
   'getAllNotifications' : ActorMethod<[], Array<Notification>>,
   'getAllPortfolioEntries' : ActorMethod<[], Array<PortfolioEntry>>,
   'getAllStudentAttendance' : ActorMethod<[], Array<StudentAttendance>>,
@@ -258,11 +297,17 @@ export interface _SERVICE {
   'getAllTeacherAttendance' : ActorMethod<[], Array<TeacherAttendance>>,
   'getAllTeachers' : ActorMethod<[], Array<Teacher>>,
   'getAllTimetables' : ActorMethod<[], Array<Timetable>>,
+  'getDailyReportsByDate' : ActorMethod<[string], Array<DailyTeacherReport>>,
+  'getDailyReportsByTeacher' : ActorMethod<[string], Array<DailyTeacherReport>>,
   'getGameLeaderboard' : ActorMethod<[string, string], Array<GameScore>>,
   'getGameScoresForStudent' : ActorMethod<[string], Array<GameScore>>,
   'getHallTicketDesign' : ActorMethod<[], [] | [HallTicketDesign]>,
   'getMyGameScores' : ActorMethod<[string], Array<GameScore>>,
   'getPrincipalProfile' : ActorMethod<[], PrincipalProfile>,
+  'getStudentAttendanceForDate' : ActorMethod<
+    [string],
+    Array<StudentAttendance>
+  >,
   'initializeIfNeeded' : ActorMethod<[], undefined>,
   'initializeStudents' : ActorMethod<[], undefined>,
   'initializeTeachers' : ActorMethod<[], undefined>,
@@ -273,11 +318,14 @@ export interface _SERVICE {
   'saveHallTicketDesign' : ActorMethod<[HallTicketDesign], undefined>,
   'savePrincipalProfile' : ActorMethod<[PrincipalProfile], undefined>,
   'updateCalendarEvent' : ActorMethod<[string, CalendarEvent], boolean>,
+  'updateDailyReport' : ActorMethod<[string, DailyTeacherReport], boolean>,
   'updateExam' : ActorMethod<[string, Exam], boolean>,
   'updateExamAttempt' : ActorMethod<[string, ExamAttempt], boolean>,
   'updateExamResult' : ActorMethod<[string, ExamResult], boolean>,
   'updateFeeRecord' : ActorMethod<[string, FeeRecord], boolean>,
+  'updateFinancialRecord' : ActorMethod<[string, FinancialRecord], boolean>,
   'updateHomework' : ActorMethod<[string, Homework], boolean>,
+  'updateLeave' : ActorMethod<[string, LeaveApplication], boolean>,
   'updateLeaveApplication' : ActorMethod<[string, LeaveApplication], boolean>,
   'updateNotification' : ActorMethod<[string, Notification], boolean>,
   'updatePortfolioEntry' : ActorMethod<[string, PortfolioEntry], boolean>,
@@ -287,6 +335,10 @@ export interface _SERVICE {
   'updateTeacher' : ActorMethod<[string, Teacher], boolean>,
   'updateTeacherAttendance' : ActorMethod<[string, TeacherAttendance], boolean>,
   'updateTimetable' : ActorMethod<[string, Timetable], boolean>,
+  'updateVehicleFee' : ActorMethod<
+    [string, string, string, string, string, string],
+    boolean
+  >,
 }
 export declare const idlService: IDL.ServiceClass;
 export declare const idlInitArgs: IDL.Type[];

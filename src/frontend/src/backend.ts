@@ -110,6 +110,22 @@ export interface PrincipalProfile {
     phone: string;
     photo: string;
 }
+export interface DailyTeacherReport {
+    id: string;
+    subject: string;
+    date: string;
+    class: string;
+    submittedAt: string;
+    reportContent: string;
+    teacherId: string;
+}
+export interface VehicleFeeRecord {
+    status: string;
+    updatedDate: string;
+    updatedBy: string;
+    receiptNo: string;
+    amount: string;
+}
 export interface StudentAttendance {
     id: string;
     status: string;
@@ -154,6 +170,18 @@ export interface Timetable {
     updatedAt: string;
     updatedBy: string;
     scheduleJson: string;
+}
+export interface FinancialRecord {
+    id: string;
+    isFeeImport: boolean;
+    date: string;
+    type: string;
+    description: string;
+    voucherNumber: string;
+    addedBy: string;
+    category: string;
+    amount: number;
+    receiptNumber: string;
 }
 export interface TeacherAttendance {
     id: string;
@@ -293,15 +321,19 @@ export interface Student {
     teacherId: string;
     photo: string;
     rollNo: string;
+    vehicleFeeStatus?: VehicleFeeRecord;
     parentName: string;
 }
 export interface backendInterface {
     addCalendarEvent(event: CalendarEvent): Promise<void>;
+    addDailyReport(report: DailyTeacherReport): Promise<boolean>;
     addExam(exam: Exam): Promise<void>;
     addExamAttempt(attempt: ExamAttempt): Promise<void>;
     addExamResult(result: ExamResult): Promise<void>;
     addFeeRecord(record: FeeRecord): Promise<void>;
+    addFinancialRecord(record: FinancialRecord): Promise<void>;
     addHomework(assignment: Homework): Promise<void>;
+    addLeave(application: LeaveApplication): Promise<void>;
     addLeaveApplication(application: LeaveApplication): Promise<void>;
     addNotification(notification: Notification): Promise<void>;
     addPortfolioEntry(entry: PortfolioEntry): Promise<void>;
@@ -312,11 +344,14 @@ export interface backendInterface {
     addTeacherAttendance(attendance: TeacherAttendance): Promise<void>;
     addTimetable(timetable: Timetable): Promise<void>;
     deleteCalendarEvent(id: string): Promise<void>;
+    deleteDailyReport(id: string): Promise<boolean>;
     deleteExam(id: string): Promise<void>;
     deleteExamAttempt(id: string): Promise<void>;
     deleteExamResult(id: string): Promise<void>;
     deleteFeeRecord(id: string): Promise<void>;
+    deleteFinancialRecord(id: string): Promise<void>;
     deleteHomework(id: string): Promise<void>;
+    deleteLeave(id: string): Promise<void>;
     deleteLeaveApplication(id: string): Promise<void>;
     deleteNotification(id: string): Promise<void>;
     deletePortfolioEntry(id: string): Promise<void>;
@@ -327,12 +362,16 @@ export interface backendInterface {
     deleteTeacherAttendance(id: string): Promise<void>;
     deleteTimetable(id: string): Promise<void>;
     getAllCalendarEvents(): Promise<Array<CalendarEvent>>;
+    getAllDailyReports(): Promise<Array<DailyTeacherReport>>;
     getAllExamAttempts(): Promise<Array<ExamAttempt>>;
     getAllExamResults(): Promise<Array<ExamResult>>;
     getAllExams(): Promise<Array<Exam>>;
     getAllFeeRecords(): Promise<Array<FeeRecord>>;
+    getAllFees(): Promise<Array<FeeRecord>>;
+    getAllFinancialRecords(): Promise<Array<FinancialRecord>>;
     getAllHomework(): Promise<Array<Homework>>;
     getAllLeaveApplications(): Promise<Array<LeaveApplication>>;
+    getAllLeaves(): Promise<Array<LeaveApplication>>;
     getAllNotifications(): Promise<Array<Notification>>;
     getAllPortfolioEntries(): Promise<Array<PortfolioEntry>>;
     getAllStudentAttendance(): Promise<Array<StudentAttendance>>;
@@ -341,11 +380,14 @@ export interface backendInterface {
     getAllTeacherAttendance(): Promise<Array<TeacherAttendance>>;
     getAllTeachers(): Promise<Array<Teacher>>;
     getAllTimetables(): Promise<Array<Timetable>>;
-    getGameLeaderboard(gameId: string, studentClass: string): Promise<Array<GameScore>>;
+    getDailyReportsByDate(date: string): Promise<Array<DailyTeacherReport>>;
+    getDailyReportsByTeacher(teacherId: string): Promise<Array<DailyTeacherReport>>;
+    getGameLeaderboard(gameId: string, class: string): Promise<Array<GameScore>>;
     getGameScoresForStudent(studentId: string): Promise<Array<GameScore>>;
     getHallTicketDesign(): Promise<HallTicketDesign | null>;
     getMyGameScores(studentId: string): Promise<Array<GameScore>>;
     getPrincipalProfile(): Promise<PrincipalProfile>;
+    getStudentAttendanceForDate(date: string): Promise<Array<StudentAttendance>>;
     initializeIfNeeded(): Promise<void>;
     initializeStudents(): Promise<void>;
     initializeTeachers(): Promise<void>;
@@ -356,11 +398,14 @@ export interface backendInterface {
     saveHallTicketDesign(newDesign: HallTicketDesign): Promise<void>;
     savePrincipalProfile(profile: PrincipalProfile): Promise<void>;
     updateCalendarEvent(id: string, event: CalendarEvent): Promise<boolean>;
+    updateDailyReport(id: string, report: DailyTeacherReport): Promise<boolean>;
     updateExam(id: string, exam: Exam): Promise<boolean>;
     updateExamAttempt(id: string, attempt: ExamAttempt): Promise<boolean>;
     updateExamResult(id: string, result: ExamResult): Promise<boolean>;
     updateFeeRecord(id: string, record: FeeRecord): Promise<boolean>;
+    updateFinancialRecord(id: string, record: FinancialRecord): Promise<boolean>;
     updateHomework(id: string, assignment: Homework): Promise<boolean>;
+    updateLeave(id: string, application: LeaveApplication): Promise<boolean>;
     updateLeaveApplication(id: string, application: LeaveApplication): Promise<boolean>;
     updateNotification(id: string, notification: Notification): Promise<boolean>;
     updatePortfolioEntry(id: string, entry: PortfolioEntry): Promise<boolean>;
@@ -370,8 +415,9 @@ export interface backendInterface {
     updateTeacher(id: string, teacher: Teacher): Promise<boolean>;
     updateTeacherAttendance(id: string, attendance: TeacherAttendance): Promise<boolean>;
     updateTimetable(id: string, timetable: Timetable): Promise<boolean>;
+    updateVehicleFee(studentId: string, status: string, amount: string, receiptNo: string, updatedBy: string, updatedDate: string): Promise<boolean>;
 }
-import type { AuthResult as _AuthResult, AuthWithClassResult as _AuthWithClassResult, HallTicketDesign as _HallTicketDesign } from "./declarations/backend.did.d.ts";
+import type { AuthResult as _AuthResult, AuthWithClassResult as _AuthWithClassResult, HallTicketDesign as _HallTicketDesign, Student as _Student, VehicleFeeRecord as _VehicleFeeRecord } from "./declarations/backend.did.d.ts";
 export class Backend implements backendInterface {
     constructor(private actor: ActorSubclass<_SERVICE>, private _uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, private _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, private processError?: (error: unknown) => never){}
     async addCalendarEvent(arg0: CalendarEvent): Promise<void> {
@@ -385,6 +431,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.addCalendarEvent(arg0);
+            return result;
+        }
+    }
+    async addDailyReport(arg0: DailyTeacherReport): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.addDailyReport(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.addDailyReport(arg0);
             return result;
         }
     }
@@ -444,6 +504,20 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async addFinancialRecord(arg0: FinancialRecord): Promise<void> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.addFinancialRecord(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.addFinancialRecord(arg0);
+            return result;
+        }
+    }
     async addHomework(arg0: Homework): Promise<void> {
         if (this.processError) {
             try {
@@ -455,6 +529,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.addHomework(arg0);
+            return result;
+        }
+    }
+    async addLeave(arg0: LeaveApplication): Promise<void> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.addLeave(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.addLeave(arg0);
             return result;
         }
     }
@@ -503,14 +591,14 @@ export class Backend implements backendInterface {
     async addStudent(arg0: Student): Promise<void> {
         if (this.processError) {
             try {
-                const result = await this.actor.addStudent(arg0);
+                const result = await this.actor.addStudent(to_candid_Student_n1(this._uploadFile, this._downloadFile, arg0));
                 return result;
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
-            const result = await this.actor.addStudent(arg0);
+            const result = await this.actor.addStudent(to_candid_Student_n1(this._uploadFile, this._downloadFile, arg0));
             return result;
         }
     }
@@ -598,6 +686,20 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async deleteDailyReport(arg0: string): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.deleteDailyReport(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.deleteDailyReport(arg0);
+            return result;
+        }
+    }
     async deleteExam(arg0: string): Promise<void> {
         if (this.processError) {
             try {
@@ -654,6 +756,20 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async deleteFinancialRecord(arg0: string): Promise<void> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.deleteFinancialRecord(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.deleteFinancialRecord(arg0);
+            return result;
+        }
+    }
     async deleteHomework(arg0: string): Promise<void> {
         if (this.processError) {
             try {
@@ -665,6 +781,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.deleteHomework(arg0);
+            return result;
+        }
+    }
+    async deleteLeave(arg0: string): Promise<void> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.deleteLeave(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.deleteLeave(arg0);
             return result;
         }
     }
@@ -808,6 +938,20 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async getAllDailyReports(): Promise<Array<DailyTeacherReport>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getAllDailyReports();
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getAllDailyReports();
+            return result;
+        }
+    }
     async getAllExamAttempts(): Promise<Array<ExamAttempt>> {
         if (this.processError) {
             try {
@@ -864,6 +1008,34 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async getAllFees(): Promise<Array<FeeRecord>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getAllFees();
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getAllFees();
+            return result;
+        }
+    }
+    async getAllFinancialRecords(): Promise<Array<FinancialRecord>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getAllFinancialRecords();
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getAllFinancialRecords();
+            return result;
+        }
+    }
     async getAllHomework(): Promise<Array<Homework>> {
         if (this.processError) {
             try {
@@ -889,6 +1061,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.getAllLeaveApplications();
+            return result;
+        }
+    }
+    async getAllLeaves(): Promise<Array<LeaveApplication>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getAllLeaves();
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getAllLeaves();
             return result;
         }
     }
@@ -938,14 +1124,14 @@ export class Backend implements backendInterface {
         if (this.processError) {
             try {
                 const result = await this.actor.getAllStudents();
-                return result;
+                return from_candid_vec_n3(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.getAllStudents();
-            return result;
+            return from_candid_vec_n3(this._uploadFile, this._downloadFile, result);
         }
     }
     async getAllSuggestions(): Promise<Array<Suggestion>> {
@@ -1004,6 +1190,34 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async getDailyReportsByDate(arg0: string): Promise<Array<DailyTeacherReport>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getDailyReportsByDate(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getDailyReportsByDate(arg0);
+            return result;
+        }
+    }
+    async getDailyReportsByTeacher(arg0: string): Promise<Array<DailyTeacherReport>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getDailyReportsByTeacher(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getDailyReportsByTeacher(arg0);
+            return result;
+        }
+    }
     async getGameLeaderboard(arg0: string, arg1: string): Promise<Array<GameScore>> {
         if (this.processError) {
             try {
@@ -1036,14 +1250,14 @@ export class Backend implements backendInterface {
         if (this.processError) {
             try {
                 const result = await this.actor.getHallTicketDesign();
-                return from_candid_opt_n1(this._uploadFile, this._downloadFile, result);
+                return from_candid_opt_n7(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.getHallTicketDesign();
-            return from_candid_opt_n1(this._uploadFile, this._downloadFile, result);
+            return from_candid_opt_n7(this._uploadFile, this._downloadFile, result);
         }
     }
     async getMyGameScores(arg0: string): Promise<Array<GameScore>> {
@@ -1071,6 +1285,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.getPrincipalProfile();
+            return result;
+        }
+    }
+    async getStudentAttendanceForDate(arg0: string): Promise<Array<StudentAttendance>> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.getStudentAttendanceForDate(arg0);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.getStudentAttendanceForDate(arg0);
             return result;
         }
     }
@@ -1120,42 +1348,42 @@ export class Backend implements backendInterface {
         if (this.processError) {
             try {
                 const result = await this.actor.loginPrincipal(arg0, arg1);
-                return from_candid_opt_n2(this._uploadFile, this._downloadFile, result);
+                return from_candid_opt_n8(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.loginPrincipal(arg0, arg1);
-            return from_candid_opt_n2(this._uploadFile, this._downloadFile, result);
+            return from_candid_opt_n8(this._uploadFile, this._downloadFile, result);
         }
     }
     async loginStudent(arg0: string, arg1: string): Promise<AuthWithClassResult | null> {
         if (this.processError) {
             try {
                 const result = await this.actor.loginStudent(arg0, arg1);
-                return from_candid_opt_n3(this._uploadFile, this._downloadFile, result);
+                return from_candid_opt_n9(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.loginStudent(arg0, arg1);
-            return from_candid_opt_n3(this._uploadFile, this._downloadFile, result);
+            return from_candid_opt_n9(this._uploadFile, this._downloadFile, result);
         }
     }
     async loginTeacher(arg0: string, arg1: string): Promise<AuthWithClassResult | null> {
         if (this.processError) {
             try {
                 const result = await this.actor.loginTeacher(arg0, arg1);
-                return from_candid_opt_n3(this._uploadFile, this._downloadFile, result);
+                return from_candid_opt_n9(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.loginTeacher(arg0, arg1);
-            return from_candid_opt_n3(this._uploadFile, this._downloadFile, result);
+            return from_candid_opt_n9(this._uploadFile, this._downloadFile, result);
         }
     }
     async saveGameScore(arg0: GameScore): Promise<void> {
@@ -1211,6 +1439,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.updateCalendarEvent(arg0, arg1);
+            return result;
+        }
+    }
+    async updateDailyReport(arg0: string, arg1: DailyTeacherReport): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.updateDailyReport(arg0, arg1);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.updateDailyReport(arg0, arg1);
             return result;
         }
     }
@@ -1270,6 +1512,20 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async updateFinancialRecord(arg0: string, arg1: FinancialRecord): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.updateFinancialRecord(arg0, arg1);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.updateFinancialRecord(arg0, arg1);
+            return result;
+        }
+    }
     async updateHomework(arg0: string, arg1: Homework): Promise<boolean> {
         if (this.processError) {
             try {
@@ -1281,6 +1537,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.updateHomework(arg0, arg1);
+            return result;
+        }
+    }
+    async updateLeave(arg0: string, arg1: LeaveApplication): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.updateLeave(arg0, arg1);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.updateLeave(arg0, arg1);
             return result;
         }
     }
@@ -1329,14 +1599,14 @@ export class Backend implements backendInterface {
     async updateStudent(arg0: string, arg1: Student): Promise<boolean> {
         if (this.processError) {
             try {
-                const result = await this.actor.updateStudent(arg0, arg1);
+                const result = await this.actor.updateStudent(arg0, to_candid_Student_n1(this._uploadFile, this._downloadFile, arg1));
                 return result;
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
-            const result = await this.actor.updateStudent(arg0, arg1);
+            const result = await this.actor.updateStudent(arg0, to_candid_Student_n1(this._uploadFile, this._downloadFile, arg1));
             return result;
         }
     }
@@ -1410,15 +1680,119 @@ export class Backend implements backendInterface {
             return result;
         }
     }
+    async updateVehicleFee(arg0: string, arg1: string, arg2: string, arg3: string, arg4: string, arg5: string): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.updateVehicleFee(arg0, arg1, arg2, arg3, arg4, arg5);
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.updateVehicleFee(arg0, arg1, arg2, arg3, arg4, arg5);
+            return result;
+        }
+    }
 }
-function from_candid_opt_n1(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_HallTicketDesign]): HallTicketDesign | null {
+function from_candid_Student_n4(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _Student): Student {
+    return from_candid_record_n5(_uploadFile, _downloadFile, value);
+}
+function from_candid_opt_n6(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_VehicleFeeRecord]): VehicleFeeRecord | null {
     return value.length === 0 ? null : value[0];
 }
-function from_candid_opt_n2(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_AuthResult]): AuthResult | null {
+function from_candid_opt_n7(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_HallTicketDesign]): HallTicketDesign | null {
     return value.length === 0 ? null : value[0];
 }
-function from_candid_opt_n3(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_AuthWithClassResult]): AuthWithClassResult | null {
+function from_candid_opt_n8(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_AuthResult]): AuthResult | null {
     return value.length === 0 ? null : value[0];
+}
+function from_candid_opt_n9(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_AuthWithClassResult]): AuthWithClassResult | null {
+    return value.length === 0 ? null : value[0];
+}
+function from_candid_record_n5(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+    id: string;
+    class: string;
+    password: string;
+    name: string;
+    role: string;
+    parentPhone: string;
+    teacherId: string;
+    photo: string;
+    rollNo: string;
+    vehicleFeeStatus: [] | [_VehicleFeeRecord];
+    parentName: string;
+}): {
+    id: string;
+    class: string;
+    password: string;
+    name: string;
+    role: string;
+    parentPhone: string;
+    teacherId: string;
+    photo: string;
+    rollNo: string;
+    vehicleFeeStatus?: VehicleFeeRecord;
+    parentName: string;
+} {
+    return {
+        id: value.id,
+        class: value.class,
+        password: value.password,
+        name: value.name,
+        role: value.role,
+        parentPhone: value.parentPhone,
+        teacherId: value.teacherId,
+        photo: value.photo,
+        rollNo: value.rollNo,
+        vehicleFeeStatus: record_opt_to_undefined(from_candid_opt_n6(_uploadFile, _downloadFile, value.vehicleFeeStatus)),
+        parentName: value.parentName
+    };
+}
+function from_candid_vec_n3(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: Array<_Student>): Array<Student> {
+    return value.map((x)=>from_candid_Student_n4(_uploadFile, _downloadFile, x));
+}
+function to_candid_Student_n1(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: Student): _Student {
+    return to_candid_record_n2(_uploadFile, _downloadFile, value);
+}
+function to_candid_record_n2(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+    id: string;
+    class: string;
+    password: string;
+    name: string;
+    role: string;
+    parentPhone: string;
+    teacherId: string;
+    photo: string;
+    rollNo: string;
+    vehicleFeeStatus?: VehicleFeeRecord;
+    parentName: string;
+}): {
+    id: string;
+    class: string;
+    password: string;
+    name: string;
+    role: string;
+    parentPhone: string;
+    teacherId: string;
+    photo: string;
+    rollNo: string;
+    vehicleFeeStatus: [] | [_VehicleFeeRecord];
+    parentName: string;
+} {
+    return {
+        id: value.id,
+        class: value.class,
+        password: value.password,
+        name: value.name,
+        role: value.role,
+        parentPhone: value.parentPhone,
+        teacherId: value.teacherId,
+        photo: value.photo,
+        rollNo: value.rollNo,
+        vehicleFeeStatus: value.vehicleFeeStatus ? candid_some(value.vehicleFeeStatus) : candid_none(),
+        parentName: value.parentName
+    };
 }
 export interface CreateActorOptions {
     agent?: Agent;

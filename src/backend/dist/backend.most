@@ -1,0 +1,350 @@
+// Version: 1.0.0
+type CalendarEvent__740917318 =
+  {
+    createdBy : Text;
+    date : Text;
+    description : Text;
+    id : Text;
+    title : Text;
+    type_ : Text
+  };
+type DailyTeacherReport__546590317 =
+  {
+    class_ : Text;
+    date : Text;
+    id : Text;
+    reportContent : Text;
+    subject : Text;
+    submittedAt : Text;
+    teacherId : Text
+  };
+type ExamAttempt__725385029 =
+  {
+    answersJson : Text;
+    examId : Text;
+    id : Text;
+    score : Float;
+    studentId : Text;
+    submittedAt : Text;
+    timeTaken : Nat
+  };
+type ExamResult__14229232 =
+  {
+    approvedAt : Text;
+    class_ : Text;
+    examName : Text;
+    id : Text;
+    status : Text;
+    studentId : Text;
+    subjects : [SubjectMarks__227874817];
+    submittedAt : Text;
+    teacherId : Text
+  };
+type Exam__515704767 =
+  {
+    class_ : Text;
+    createdAt : Text;
+    duration : Nat;
+    id : Text;
+    questionsJson : Text;
+    status : Text;
+    subject : Text;
+    teacherId : Text;
+    title : Text
+  };
+type FeeRecord__447821764 =
+  {
+    amount : Float;
+    date : Text;
+    description : Text;
+    id : Text;
+    method : Text;
+    receiptNumber : Text;
+    status : FeeStatus__1015288442;
+    studentId : Text
+  };
+type FeeStatus__1015288442 = Text;
+type FinancialRecord__1001017459 =
+  {
+    addedBy : Text;
+    amount : Float;
+    category : Text;
+    date : Text;
+    description : Text;
+    id : Text;
+    isFeeImport : Bool;
+    receiptNumber : Text;
+    type_ : Text;
+    voucherNumber : Text
+  };
+type GameScore__835721364 =
+  {
+    class_ : Text;
+    gameId : Text;
+    id : Text;
+    playedAt : Text;
+    score : Nat;
+    stars : Nat;
+    studentId : Text;
+    studentName : Text;
+    total : Nat
+  };
+type HallTicketDesign__532260739 =
+  {
+    borderStyle : Text;
+    examName : Text;
+    examYear : Text;
+    headerBg : Text;
+    institutionName : Text;
+    showClassTeacherSign : Bool;
+    showLogo : Bool;
+    showPrincipalSign : Bool;
+    subjectsJson : Text;
+    tagline : Text
+  };
+type Homework__688965275 =
+  {
+    class_ : Text;
+    description : Text;
+    dueDate : Text;
+    id : Text;
+    postedAt : Text;
+    subject : Text;
+    teacherId : Text;
+    title : Text
+  };
+type LeaveApplication__847633964 =
+  {
+    applicantId : Text;
+    applicantName : Text;
+    applicantRole : Text;
+    fromDate : Text;
+    id : Text;
+    reason : Text;
+    reviewedAt : Text;
+    reviewedBy : Text;
+    status : Text;
+    submittedAt : Text;
+    toDate : Text;
+    type_ : Text
+  };
+type Nat__490723111 = Nat__920180692;
+type Nat__920180692 = Nat;
+type Notification__879889657 =
+  {
+    attachment : Text;
+    attachmentName : Text;
+    date : Text;
+    id : Text;
+    message : Text;
+    postedBy : Text;
+    targetClass : Text;
+    title : Text;
+    type_ : Text
+  };
+type PortfolioEntry__673464033 =
+  {
+    addedBy : Text;
+    date : Text;
+    description : Text;
+    id : Text;
+    studentId : Text;
+    title : Text;
+    type_ : Text
+  };
+type StudentAttendance__157876988 =
+  {date : Text; id : Text; markedBy : Text; status : Text; studentId : Text};
+type Student__975845730 =
+  {
+    class_ : Text;
+    id : Text;
+    name : Text;
+    parentName : Text;
+    parentPhone : Text;
+    password : Text;
+    photo : Text;
+    role : Text;
+    rollNo : Text;
+    teacherId : Text;
+    vehicleFeeStatus : ?VehicleFeeRecord__70670534
+  };
+type SubjectMarks__227874817 =
+  {marks : Float; maxMarks : Float; subject : Text};
+type Suggestion__733329850 =
+  {
+    id : Text;
+    message : Text;
+    respondedAt : Text;
+    response : Text;
+    studentId : Text;
+    studentName : Text;
+    submittedAt : Text
+  };
+type TeacherAttendance__151173538 =
+  {
+    approvalNote : Text;
+    approvalStatus : Text;
+    approvedBy : Text;
+    checkInTime : Text;
+    checkOutTime : Text;
+    date : Text;
+    id : Text;
+    status : Text;
+    teacherId : Text
+  };
+type Teacher__842879450 =
+  {
+    class_ : Text;
+    email : Text;
+    id : Text;
+    name : Text;
+    password : Text;
+    phone : Text;
+    photo : Text;
+    role : Text;
+    subject : Text
+  };
+type Timetable__663497555 =
+  {
+    approvalNote : Text;
+    approvalStatus : Text;
+    approvedAt : Text;
+    approvedBy : Text;
+    class_ : Text;
+    id : Text;
+    scheduleJson : Text;
+    updatedAt : Text;
+    updatedBy : Text
+  };
+type VehicleFeeRecord__70670534 =
+  {
+    amount : Text;
+    receiptNo : Text;
+    status : Text;
+    updatedBy : Text;
+    updatedDate : Text
+  };
+actor {
+  stable var calendarEvents :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?CalendarEvent__740917318]];
+      var elementIndex : Nat__490723111
+    };
+  stable var dailyReports :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?DailyTeacherReport__546590317]];
+      var elementIndex : Nat__490723111
+    };
+  stable var examAttempts :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?ExamAttempt__725385029]];
+      var elementIndex : Nat__490723111
+    };
+  stable var examResults :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?ExamResult__14229232]];
+      var elementIndex : Nat__490723111
+    };
+  stable var exams :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Exam__515704767]];
+      var elementIndex : Nat__490723111
+    };
+  stable var feeRecords :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?FeeRecord__447821764]];
+      var elementIndex : Nat__490723111
+    };
+  stable var financialRecords :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?FinancialRecord__1001017459]];
+      var elementIndex : Nat__490723111
+    };
+  stable var gameScores :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?GameScore__835721364]];
+      var elementIndex : Nat__490723111
+    };
+  stable var hallTicketDesign : ?HallTicketDesign__532260739;
+  stable var homework :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Homework__688965275]];
+      var elementIndex : Nat__490723111
+    };
+  stable var leaveApplications :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?LeaveApplication__847633964]];
+      var elementIndex : Nat__490723111
+    };
+  stable var notifications :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Notification__879889657]];
+      var elementIndex : Nat__490723111
+    };
+  stable var portfolioEntries :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?PortfolioEntry__673464033]];
+      var elementIndex : Nat__490723111
+    };
+  stable var principalProfile :
+    {
+      email : Text;
+      id : Text;
+      institutionLogo : Text;
+      institutionName : Text;
+      institutionTagline : Text;
+      name : Text;
+      password : Text;
+      phone : Text;
+      photo : Text;
+      role : Text
+    };
+  stable var studentAttendance :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?StudentAttendance__157876988]];
+      var elementIndex : Nat__490723111
+    };
+  stable var students :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Student__975845730]];
+      var elementIndex : Nat__490723111
+    };
+  stable var suggestions :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Suggestion__733329850]];
+      var elementIndex : Nat__490723111
+    };
+  stable var teacherAttendance :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?TeacherAttendance__151173538]];
+      var elementIndex : Nat__490723111
+    };
+  stable var teachers :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Teacher__842879450]];
+      var elementIndex : Nat__490723111
+    };
+  stable var timetables :
+    {
+      var blockIndex : Nat__490723111;
+      var blocks : [var [var ?Timetable__663497555]];
+      var elementIndex : Nat__490723111
+    }
+};

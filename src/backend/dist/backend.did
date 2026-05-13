@@ -1,0 +1,356 @@
+type VehicleFeeRecord = 
+ record {
+   amount: text;
+   receiptNo: text;
+   status: text;
+   updatedBy: text;
+   updatedDate: text;
+ };
+type Timetable = 
+ record {
+   approvalNote: text;
+   approvalStatus: text;
+   approvedAt: text;
+   approvedBy: text;
+   class: text;
+   id: text;
+   scheduleJson: text;
+   updatedAt: text;
+   updatedBy: text;
+ };
+type TeacherAttendance = 
+ record {
+   approvalNote: text;
+   approvalStatus: text;
+   approvedBy: text;
+   checkInTime: text;
+   checkOutTime: text;
+   date: text;
+   id: text;
+   status: text;
+   teacherId: text;
+ };
+type Teacher = 
+ record {
+   class: text;
+   email: text;
+   id: text;
+   name: text;
+   password: text;
+   phone: text;
+   photo: text;
+   role: text;
+   subject: text;
+ };
+type Suggestion = 
+ record {
+   id: text;
+   message: text;
+   respondedAt: text;
+   response: text;
+   studentId: text;
+   studentName: text;
+   submittedAt: text;
+ };
+type SubjectMarks = 
+ record {
+   marks: float64;
+   maxMarks: float64;
+   subject: text;
+ };
+type StudentAttendance = 
+ record {
+   date: text;
+   id: text;
+   markedBy: text;
+   status: text;
+   studentId: text;
+ };
+type Student = 
+ record {
+   class: text;
+   id: text;
+   name: text;
+   parentName: text;
+   parentPhone: text;
+   password: text;
+   photo: text;
+   role: text;
+   rollNo: text;
+   teacherId: text;
+   vehicleFeeStatus: opt VehicleFeeRecord;
+ };
+type PrincipalProfile = 
+ record {
+   email: text;
+   id: text;
+   institutionLogo: text;
+   institutionName: text;
+   institutionTagline: text;
+   name: text;
+   password: text;
+   phone: text;
+   photo: text;
+   role: text;
+ };
+type PortfolioEntry = 
+ record {
+   addedBy: text;
+   date: text;
+   description: text;
+   id: text;
+   studentId: text;
+   title: text;
+   "type": text;
+ };
+type Notification = 
+ record {
+   attachment: text;
+   attachmentName: text;
+   date: text;
+   id: text;
+   message: text;
+   postedBy: text;
+   targetClass: text;
+   title: text;
+   "type": text;
+ };
+type LeaveApplication = 
+ record {
+   applicantId: text;
+   applicantName: text;
+   applicantRole: text;
+   fromDate: text;
+   id: text;
+   reason: text;
+   reviewedAt: text;
+   reviewedBy: text;
+   status: text;
+   submittedAt: text;
+   toDate: text;
+   "type": text;
+ };
+type Homework = 
+ record {
+   class: text;
+   description: text;
+   dueDate: text;
+   id: text;
+   postedAt: text;
+   subject: text;
+   teacherId: text;
+   title: text;
+ };
+type HallTicketDesign = 
+ record {
+   borderStyle: text;
+   examName: text;
+   examYear: text;
+   headerBg: text;
+   institutionName: text;
+   showClassTeacherSign: bool;
+   showLogo: bool;
+   showPrincipalSign: bool;
+   subjectsJson: text;
+   tagline: text;
+ };
+type GameScore = 
+ record {
+   class: text;
+   gameId: text;
+   id: text;
+   playedAt: text;
+   score: nat;
+   stars: nat;
+   studentId: text;
+   studentName: text;
+   total: nat;
+ };
+type FinancialRecord = 
+ record {
+   addedBy: text;
+   amount: float64;
+   category: text;
+   date: text;
+   description: text;
+   id: text;
+   isFeeImport: bool;
+   receiptNumber: text;
+   "type": text;
+   voucherNumber: text;
+ };
+type FeeStatus = text;
+type FeeRecord = 
+ record {
+   amount: float64;
+   date: text;
+   description: text;
+   id: text;
+   method: text;
+   receiptNumber: text;
+   status: FeeStatus;
+   studentId: text;
+ };
+type ExamResult = 
+ record {
+   approvedAt: text;
+   class: text;
+   examName: text;
+   id: text;
+   status: text;
+   studentId: text;
+   subjects: vec SubjectMarks;
+   submittedAt: text;
+   teacherId: text;
+ };
+type ExamAttempt = 
+ record {
+   answersJson: text;
+   examId: text;
+   id: text;
+   score: float64;
+   studentId: text;
+   submittedAt: text;
+   timeTaken: nat;
+ };
+type Exam = 
+ record {
+   class: text;
+   createdAt: text;
+   duration: nat;
+   id: text;
+   questionsJson: text;
+   status: text;
+   subject: text;
+   teacherId: text;
+   title: text;
+ };
+type DailyTeacherReport = 
+ record {
+   class: text;
+   date: text;
+   id: text;
+   reportContent: text;
+   subject: text;
+   submittedAt: text;
+   teacherId: text;
+ };
+type CalendarEvent = 
+ record {
+   createdBy: text;
+   date: text;
+   description: text;
+   id: text;
+   title: text;
+   "type": text;
+ };
+type AuthWithClassResult = 
+ record {
+   class: text;
+   id: text;
+   name: text;
+   role: text;
+ };
+type AuthResult = 
+ record {
+   id: text;
+   name: text;
+   role: text;
+ };
+service : {
+  addCalendarEvent: (event: CalendarEvent) -> ();
+  addDailyReport: (report: DailyTeacherReport) -> (bool);
+  addExam: (exam: Exam) -> ();
+  addExamAttempt: (attempt: ExamAttempt) -> ();
+  addExamResult: (result: ExamResult) -> ();
+  addFeeRecord: ("record": FeeRecord) -> ();
+  addFinancialRecord: ("record": FinancialRecord) -> ();
+  addHomework: (assignment: Homework) -> ();
+  addLeave: (application: LeaveApplication) -> ();
+  addLeaveApplication: (application: LeaveApplication) -> ();
+  addNotification: (notification: Notification) -> ();
+  addPortfolioEntry: (entry: PortfolioEntry) -> ();
+  addStudent: (student: Student) -> ();
+  addStudentAttendance: (attendance: StudentAttendance) -> ();
+  addSuggestion: (suggestion: Suggestion) -> ();
+  addTeacher: (teacher: Teacher) -> ();
+  addTeacherAttendance: (attendance: TeacherAttendance) -> ();
+  addTimetable: (timetable: Timetable) -> ();
+  deleteCalendarEvent: (id: text) -> ();
+  deleteDailyReport: (id: text) -> (bool);
+  deleteExam: (id: text) -> ();
+  deleteExamAttempt: (id: text) -> ();
+  deleteExamResult: (id: text) -> ();
+  deleteFeeRecord: (id: text) -> ();
+  deleteFinancialRecord: (id: text) -> ();
+  deleteHomework: (id: text) -> ();
+  deleteLeave: (id: text) -> ();
+  deleteLeaveApplication: (id: text) -> ();
+  deleteNotification: (id: text) -> ();
+  deletePortfolioEntry: (id: text) -> ();
+  deleteStudent: (id: text) -> ();
+  deleteStudentAttendance: (id: text) -> ();
+  deleteSuggestion: (id: text) -> ();
+  deleteTeacher: (id: text) -> ();
+  deleteTeacherAttendance: (id: text) -> ();
+  deleteTimetable: (id: text) -> ();
+  getAllCalendarEvents: () -> (vec CalendarEvent) query;
+  getAllDailyReports: () -> (vec DailyTeacherReport) query;
+  getAllExamAttempts: () -> (vec ExamAttempt) query;
+  getAllExamResults: () -> (vec ExamResult) query;
+  getAllExams: () -> (vec Exam) query;
+  getAllFeeRecords: () -> (vec FeeRecord) query;
+  getAllFees: () -> (vec FeeRecord) query;
+  getAllFinancialRecords: () -> (vec FinancialRecord) query;
+  getAllHomework: () -> (vec Homework) query;
+  getAllLeaveApplications: () -> (vec LeaveApplication) query;
+  getAllLeaves: () -> (vec LeaveApplication) query;
+  getAllNotifications: () -> (vec Notification) query;
+  getAllPortfolioEntries: () -> (vec PortfolioEntry) query;
+  getAllStudentAttendance: () -> (vec StudentAttendance) query;
+  getAllStudents: () -> (vec Student) query;
+  getAllSuggestions: () -> (vec Suggestion) query;
+  getAllTeacherAttendance: () -> (vec TeacherAttendance) query;
+  getAllTeachers: () -> (vec Teacher) query;
+  getAllTimetables: () -> (vec Timetable) query;
+  getDailyReportsByDate: (date: text) -> (vec DailyTeacherReport) query;
+  getDailyReportsByTeacher: (teacherId: text) ->
+   (vec DailyTeacherReport) query;
+  getGameLeaderboard: (gameId: text, class: text) -> (vec GameScore) query;
+  getGameScoresForStudent: (studentId: text) -> (vec GameScore) query;
+  getHallTicketDesign: () -> (opt HallTicketDesign) query;
+  getMyGameScores: (studentId: text) -> (vec GameScore) query;
+  getPrincipalProfile: () -> (PrincipalProfile) query;
+  getStudentAttendanceForDate: (date: text) -> (vec StudentAttendance) query;
+  initializeIfNeeded: () -> ();
+  initializeStudents: () -> () oneway;
+  initializeTeachers: () -> () oneway;
+  loginPrincipal: (id: text, password: text) -> (opt AuthResult) query;
+  loginStudent: (id: text, password: text) -> (opt AuthWithClassResult) query;
+  loginTeacher: (id: text, password: text) -> (opt AuthWithClassResult) query;
+  saveGameScore: (gameScore: GameScore) -> ();
+  saveHallTicketDesign: (newDesign: HallTicketDesign) -> ();
+  savePrincipalProfile: (profile: PrincipalProfile) -> ();
+  updateCalendarEvent: (id: text, event: CalendarEvent) -> (bool);
+  updateDailyReport: (id: text, report: DailyTeacherReport) -> (bool);
+  updateExam: (id: text, exam: Exam) -> (bool);
+  updateExamAttempt: (id: text, attempt: ExamAttempt) -> (bool);
+  updateExamResult: (id: text, result: ExamResult) -> (bool);
+  updateFeeRecord: (id: text, "record": FeeRecord) -> (bool);
+  updateFinancialRecord: (id: text, "record": FinancialRecord) -> (bool);
+  updateHomework: (id: text, assignment: Homework) -> (bool);
+  updateLeave: (id: text, application: LeaveApplication) -> (bool);
+  updateLeaveApplication: (id: text, application: LeaveApplication) -> (bool);
+  updateNotification: (id: text, notification: Notification) -> (bool);
+  updatePortfolioEntry: (id: text, entry: PortfolioEntry) -> (bool);
+  updateStudent: (id: text, student: Student) -> (bool);
+  updateStudentAttendance: (id: text, attendance: StudentAttendance) ->
+   (bool);
+  updateSuggestion: (id: text, suggestion: Suggestion) -> (bool);
+  updateTeacher: (id: text, teacher: Teacher) -> (bool);
+  updateTeacherAttendance: (id: text, attendance: TeacherAttendance) ->
+   (bool);
+  updateTimetable: (id: text, timetable: Timetable) -> (bool);
+  updateVehicleFee: (studentId: text, status: text, amount: text, receiptNo:
+   text, updatedBy: text, updatedDate: text) -> (bool);
+}

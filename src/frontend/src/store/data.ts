@@ -1,7 +1,9 @@
 // ============================================================
-// EduManage Pro - Data Store (Backend Canister + localStorage cache)
-// ALL data is now stored in the backend canister so it is
-// shared across ALL devices.
+// EduR - Data Store (Backend Canister + localStorage cache)
+// ALL data is stored in the backend canister so it is
+// shared across ALL devices. Offline-capable: all reads fall
+// back to localStorage cache when the network is unavailable.
+// Writes are queued offline and replayed when reconnected.
 // ============================================================
 
 import { createActorWithConfig } from "@/config";
@@ -36,6 +38,14 @@ export interface Teacher {
   photo?: string;
 }
 
+export interface VehicleFeeRecord {
+  status: "Paid" | "Unpaid" | "Not Applicable";
+  amount: string;
+  receiptNo: string;
+  updatedBy: string;
+  updatedDate: string;
+}
+
 export interface Student {
   id: string;
   password: string;
@@ -47,6 +57,7 @@ export interface Student {
   teacherId: string;
   role: "student";
   photo?: string;
+  vehicleFee?: VehicleFeeRecord;
 }
 
 export interface AttendanceRecord {
@@ -67,6 +78,15 @@ export interface TeacherAttendance {
   approvalStatus: "pending" | "approved" | "rejected";
   approvedBy?: string;
   approvalNote?: string;
+}
+export interface DailyTeacherReport {
+  id: string;
+  teacherId: string;
+  date: string; // YYYY-MM-DD
+  class_: string;
+  subject: string;
+  reportContent: string;
+  submittedAt: string; // ISO timestamp
 }
 
 export interface FeeRecord {
@@ -211,6 +231,64 @@ export interface CurrentUser {
 }
 
 // ============================================================
+// Offline write queue
+// ============================================================
+
+export interface OfflineOp {
+  id: string;
+  type: string; // e.g. "saveTeacher", "deleteStudent", etc.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: any;
+  createdAt: string;
+}
+
+const OFFLINE_QUEUE_KEY = "edur_offline_queue";
+
+export function getOfflineQueue(): OfflineOp[] {
+  return getLS<OfflineOp[]>(OFFLINE_QUEUE_KEY, []);
+}
+
+/** Returns the number of pending queued offline operations */
+export function getOfflineQueueCount(): number {
+  return getOfflineQueue().length;
+}
+
+// Listeners notified whenever the offline queue changes
+type OfflineQueueListener = (count: number) => void;
+const _offlineQueueListeners = new Set<OfflineQueueListener>();
+
+export function subscribeOfflineQueue(fn: OfflineQueueListener): () => void {
+  _offlineQueueListeners.add(fn);
+  return () => _offlineQueueListeners.delete(fn);
+}
+
+function notifyOfflineQueueListeners(): void {
+  const count = getOfflineQueueCount();
+  for (const fn of _offlineQueueListeners) fn(count);
+}
+
+function enqueueOfflineOp(op: Omit<OfflineOp, "id" | "createdAt">): void {
+  const queue = getOfflineQueue();
+  queue.push({
+    ...op,
+    id: `op_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: new Date().toISOString(),
+  });
+  setLS(OFFLINE_QUEUE_KEY, queue);
+  notifyOfflineQueueListeners();
+}
+
+function removeFromOfflineQueue(opId: string): void {
+  const queue = getOfflineQueue().filter((op) => op.id !== opId);
+  setLS(OFFLINE_QUEUE_KEY, queue);
+  notifyOfflineQueueListeners();
+}
+
+function isOfflineNow(): boolean {
+  return !navigator.onLine;
+}
+
+// ============================================================
 // localStorage keys (for caching only)
 // ============================================================
 const KEYS = {
@@ -234,6 +312,8 @@ const KEYS = {
   SUGGESTIONS: "edu_suggestions",
   HALL_TICKET: "edu_hall_ticket_design",
 };
+
+const DAILY_REPORTS_KEY = "edu_daily_reports";
 
 // ============================================================
 // Generic helpers
@@ -466,6 +546,13 @@ export function getSuggestions(): SuggestionQuery[] {
 export function saveSuggestions(s: SuggestionQuery[]): void {
   setLS(KEYS.SUGGESTIONS, s);
 }
+export function getDailyReports(): DailyTeacherReport[] {
+  return getLS<DailyTeacherReport[]>(DAILY_REPORTS_KEY, []);
+}
+
+export function saveDailyReports(reports: DailyTeacherReport[]): void {
+  setLS(DAILY_REPORTS_KEY, reports);
+}
 
 // ============================================================
 // Hall Ticket Design
@@ -508,7 +595,16 @@ const DEFAULT_HALL_TICKET_DESIGN: HallTicketDesign = {
 };
 
 export function getHallTicketDesign(): HallTicketDesign {
-  return getLS<HallTicketDesign>(KEYS.HALL_TICKET, DEFAULT_HALL_TICKET_DESIGN);
+  const stored = getLS<HallTicketDesign>(
+    KEYS.HALL_TICKET,
+    DEFAULT_HALL_TICKET_DESIGN,
+  );
+  // Merge with defaults to handle old schema missing fields like subjects
+  return {
+    ...DEFAULT_HALL_TICKET_DESIGN,
+    ...stored,
+    subjects: stored.subjects ?? DEFAULT_HALL_TICKET_DESIGN.subjects,
+  };
 }
 
 export function saveHallTicketDesign(d: HallTicketDesign): void {
@@ -1263,39 +1359,65 @@ function hallTicketFromBackend(d: BackendHallTicketDesign): HallTicketDesign {
 // Backend async API - Initialize & Sync ALL data types
 // ============================================================
 
-const MAX_RETRIES = 3;
-const RETRY_DELAYS = [2000, 4000, 8000]; // ms between attempts
-const CONNECT_TIMEOUT = 15000; // 15 seconds per attempt
+const MAX_RETRIES = 5;
+const RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000]; // ms between attempts
+const CONNECT_TIMEOUT = 25000; // 15 seconds per attempt
 
 async function attemptBackendInit(): Promise<void> {
   const be = await withTimeout(getBackend(), CONNECT_TIMEOUT);
   await withTimeout(be.initializeIfNeeded(), CONNECT_TIMEOUT);
-  await withTimeout(
-    Promise.all([
-      syncTeachersFromBackend(),
-      syncStudentsFromBackend(),
-      syncPrincipalFromBackend(),
-      syncAttendanceFromBackend(),
-      syncTeacherAttendanceFromBackend(),
-      syncFeesFromBackend(),
-      syncResultsFromBackend(),
-      syncNotificationsFromBackend(),
-      syncHomeworkFromBackend(),
-      syncCalendarEventsFromBackend(),
-      syncLeavesFromBackend(),
-      syncTimetablesFromBackend(),
-      syncExamsFromBackend(),
-      syncExamAttemptsFromBackend(),
-      syncPortfolioFromBackend(),
-      syncSuggestionsFromBackend(),
-      syncHallTicketDesignFromBackend(),
-    ]),
-    30000,
-  );
+
+  // Use allSettled so individual sync failures don't block the rest.
+  // Each sync function already falls back to localStorage on error.
+  const results = await Promise.allSettled([
+    syncTeachersFromBackend(),
+    syncStudentsFromBackend(),
+    syncPrincipalFromBackend(),
+    syncAttendanceFromBackend(),
+    syncTeacherAttendanceFromBackend(),
+    syncFeesFromBackend(),
+    syncResultsFromBackend(),
+    syncNotificationsFromBackend(),
+    syncHomeworkFromBackend(),
+    syncCalendarEventsFromBackend(),
+    syncLeavesFromBackend(),
+    syncTimetablesFromBackend(),
+    syncExamsFromBackend(),
+    syncExamAttemptsFromBackend(),
+    syncPortfolioFromBackend(),
+    syncSuggestionsFromBackend(),
+    syncHallTicketDesignFromBackend(),
+  ]);
+  // Daily reports sync (best-effort)
+  try {
+    await syncDailyReportsFromBackend();
+  } catch {
+    /* cached fallback */
+  }
+
+  // Log any individual failures silently (they already fell back to cache)
+  results.forEach((r, i) => {
+    if (r.status === "rejected") {
+      console.warn(`[EduR] Sync #${i} failed (using cached data):`, r.reason);
+    }
+  });
 }
 
 /** Initialize backend and sync all data from canister to localStorage cache */
 export async function initializeBackend(): Promise<void> {
+  // If we're offline, skip retries entirely and use cached data
+  if (isOfflineNow()) {
+    console.log("[EduR] Offline — using localStorage cache.");
+    const hasCachedSession = getCurrentUser() !== null;
+    if (hasCachedSession || getLS<Teacher[]>(KEYS.TEACHERS, []).length > 0) {
+      setSyncStatus("synced");
+    } else {
+      setSyncStatus("error");
+    }
+    setRetryMessage("");
+    return;
+  }
+
   setSyncStatus("syncing");
   setRetryMessage("Connecting to school server...");
 
@@ -1309,6 +1431,8 @@ export async function initializeBackend(): Promise<void> {
       await attemptBackendInit();
       setSyncStatus("synced");
       setRetryMessage("");
+      // Replay any queued offline operations
+      await replayOfflineQueue();
       return;
     } catch (err) {
       console.error(`Backend init attempt ${attempt} failed:`, err);
@@ -1322,8 +1446,10 @@ export async function initializeBackend(): Promise<void> {
     }
   }
 
-  // All attempts failed
-  console.error("All backend init attempts failed, using localStorage cache.");
+  // All attempts failed — use localStorage cache (still functional offline)
+  console.warn(
+    "[EduR] All backend init attempts failed, using localStorage cache.",
+  );
   setSyncStatus("error");
   setRetryMessage("");
 }
@@ -1333,13 +1459,18 @@ export async function retryBackendConnection(): Promise<void> {
   _backendCache = null; // reset actor so a fresh connection is made
   await initializeBackend();
 }
-
 /** Authenticate against backend canister */
 export async function authenticateAsync(
   role: Role,
   id: string,
   password: string,
 ): Promise<CurrentUser | null> {
+  // Offline: fall back to localStorage credentials immediately
+  if (isOfflineNow()) {
+    console.log("[EduR] Offline — authenticating from localStorage cache.");
+    return authenticate(role, id, password);
+  }
+
   try {
     const be = await getBackend();
     if (role === "principal") {
@@ -1374,6 +1505,206 @@ export async function authenticateAsync(
       err,
     );
     return authenticate(role, id, password);
+  }
+}
+
+// ============================================================
+// Offline Write Queue — replay on reconnect
+// ============================================================
+
+/**
+ * Replay all queued offline operations against the backend.
+ * Operations are processed IN ORDER, one at a time.
+ * If an operation fails it stays in the queue for the next retry.
+ * Called automatically after a successful backend connection.
+ */
+async function replayOfflineQueue(): Promise<void> {
+  const queue = getOfflineQueue();
+  if (queue.length === 0) return;
+
+  console.log(`[EduR] Replaying ${queue.length} offline operations...`);
+  const be = await getBackend();
+
+  for (const op of queue) {
+    try {
+      switch (op.type) {
+        case "saveTeacher": {
+          const t: Teacher = op.payload;
+          const existing = getTeachers().find((x) => x.id === t.id);
+          if (existing) await be.updateTeacher(t.id, teacherToBackend(t));
+          else await be.addTeacher(teacherToBackend(t));
+          break;
+        }
+        case "deleteTeacher":
+          await be.deleteTeacher(op.payload as string);
+          break;
+        case "saveStudent": {
+          const s: Student = op.payload;
+          const existing = getStudents().find((x) => x.id === s.id);
+          if (existing) await be.updateStudent(s.id, studentToBackend(s));
+          else await be.addStudent(studentToBackend(s));
+          break;
+        }
+        case "deleteStudent":
+          await be.deleteStudent(op.payload as string);
+          break;
+        case "savePrincipal":
+          await be.savePrincipalProfile(
+            principalToBackend(op.payload as PrincipalProfile),
+          );
+          break;
+        case "addAttendance":
+          await be.addStudentAttendance(
+            attendanceToBackend(op.payload as AttendanceRecord),
+          );
+          break;
+        case "updateAttendance":
+          await be.updateStudentAttendance(
+            (op.payload as AttendanceRecord).id,
+            attendanceToBackend(op.payload as AttendanceRecord),
+          );
+          break;
+        case "addTeacherAttendance":
+          await be.addTeacherAttendance(
+            teacherAttendanceToBackend(op.payload as TeacherAttendance),
+          );
+          break;
+        case "updateTeacherAttendance":
+          await be.updateTeacherAttendance(
+            (op.payload as TeacherAttendance).id,
+            teacherAttendanceToBackend(op.payload as TeacherAttendance),
+          );
+          break;
+        case "saveFee": {
+          const f: FeeRecord = op.payload;
+          const existing = getFees().find((x) => x.id === f.id);
+          if (existing) await be.updateFeeRecord(f.id, feeToBackend(f));
+          else await be.addFeeRecord(feeToBackend(f));
+          break;
+        }
+        case "saveResult": {
+          const r: ExamResult = op.payload;
+          const existing = getResults().find((x) => x.id === r.id);
+          if (existing) await be.updateExamResult(r.id, resultToBackend(r));
+          else await be.addExamResult(resultToBackend(r));
+          break;
+        }
+        case "deleteResult":
+          await be.deleteExamResult(op.payload as string);
+          break;
+        case "saveNotification": {
+          const n: Notification = op.payload;
+          const existing = getNotifications().find((x) => x.id === n.id);
+          if (existing)
+            await be.updateNotification(n.id, notificationToBackend(n));
+          else await be.addNotification(notificationToBackend(n));
+          break;
+        }
+        case "deleteNotification":
+          await be.deleteNotification(op.payload as string);
+          break;
+        case "saveHomework": {
+          const h: HomeworkPost = op.payload;
+          const existing = getHomework().find((x) => x.id === h.id);
+          if (existing) await be.updateHomework(h.id, homeworkToBackend(h));
+          else await be.addHomework(homeworkToBackend(h));
+          break;
+        }
+        case "deleteHomework":
+          await be.deleteHomework(op.payload as string);
+          break;
+        case "saveCalendarEvent": {
+          const e: CalendarEvent = op.payload;
+          const existing = getCalendarEvents().find((x) => x.id === e.id);
+          if (existing)
+            await be.updateCalendarEvent(e.id, calendarEventToBackend(e));
+          else await be.addCalendarEvent(calendarEventToBackend(e));
+          break;
+        }
+        case "deleteCalendarEvent":
+          await be.deleteCalendarEvent(op.payload as string);
+          break;
+        case "saveLeave": {
+          const l: LeaveApplication = op.payload;
+          const existing = getLeaves().find((x) => x.id === l.id);
+          if (existing)
+            await be.updateLeaveApplication(l.id, leaveToBackend(l));
+          else await be.addLeaveApplication(leaveToBackend(l));
+          break;
+        }
+        case "saveTimetable": {
+          const t: Timetable = op.payload;
+          const existing = getTimetables().find((x) => x.id === t.id);
+          if (existing) await be.updateTimetable(t.id, timetableToBackend(t));
+          else await be.addTimetable(timetableToBackend(t));
+          break;
+        }
+        case "saveExam": {
+          const e: OnlineExam = op.payload;
+          const existing = getExams().find((x) => x.id === e.id);
+          if (existing) await be.updateExam(e.id, examToBackend(e));
+          else await be.addExam(examToBackend(e));
+          break;
+        }
+        case "saveExamAttempt":
+          await be.addExamAttempt(
+            examAttemptToBackend(op.payload as ExamAttempt),
+          );
+          break;
+        case "savePortfolioEntry": {
+          const p: PortfolioEntry = op.payload;
+          const existing = getPortfolio().find((x) => x.id === p.id);
+          if (existing)
+            await be.updatePortfolioEntry(p.id, portfolioToBackend(p));
+          else await be.addPortfolioEntry(portfolioToBackend(p));
+          break;
+        }
+        case "deletePortfolioEntry":
+          await be.deletePortfolioEntry(op.payload as string);
+          break;
+        case "saveSuggestion": {
+          const s: SuggestionQuery = op.payload;
+          const existing = getSuggestions().find((x) => x.id === s.id);
+          if (existing) await be.updateSuggestion(s.id, suggestionToBackend(s));
+          else await be.addSuggestion(suggestionToBackend(s));
+          break;
+        }
+        case "saveHallTicketDesign":
+          await be.saveHallTicketDesign(
+            hallTicketToBackend(op.payload as HallTicketDesign),
+          );
+          break;
+        case "saveGameScore":
+          await be.saveGameScore(op.payload as GameScoreRecord);
+          break;
+        case "addDailyReport":
+          await be.addDailyReport(op.payload as DailyTeacherReport);
+          break;
+        case "deleteDailyReport":
+          await be.deleteDailyReport(op.payload as string);
+          break;
+        default:
+          console.warn("[EduR] Unknown offline op type:", op.type);
+      }
+      // Remove this op from the queue only after it succeeds
+      removeFromOfflineQueue(op.id);
+      console.log(`[EduR] Replayed offline op: ${op.type} (${op.id})`);
+    } catch (err) {
+      // Keep the op in the queue so it will be retried on the next reconnect
+      console.warn(
+        `[EduR] Failed to replay offline op ${op.type} (${op.id}) — kept in queue for retry:`,
+        err,
+      );
+    }
+  }
+
+  const remaining = getOfflineQueueCount();
+  if (remaining === 0) {
+    console.log("[EduR] All offline ops synced successfully.");
+  } else {
+    console.warn(
+      `[EduR] ${remaining} offline op(s) remain in queue after replay.`,
+    );
   }
 }
 
@@ -1610,24 +1941,40 @@ export async function syncHallTicketDesignFromBackend(): Promise<void> {
 export async function saveTeacherToBackend(teacher: Teacher): Promise<void> {
   const teachers = getTeachers();
   const idx = teachers.findIndex((t) => t.id === teacher.id);
+  // Update localStorage cache immediately (optimistic)
+  if (idx >= 0) teachers[idx] = teacher;
+  else teachers.push(teacher);
+  setLS(KEYS.TEACHERS, teachers);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveTeacher", payload: teacher });
+    return;
+  }
   const b = teacherToBackend(teacher);
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateTeacher(teacher.id, b);
-      teachers[idx] = teacher;
     } else {
       await be.addTeacher(b);
-      teachers.push(teacher);
     }
   } catch (err) {
     console.error("saveTeacherToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.TEACHERS, teachers);
 }
 
 export async function deleteTeacherFromBackend(id: string): Promise<void> {
+  // Update cache immediately
+  setLS(
+    KEYS.TEACHERS,
+    getTeachers().filter((t) => t.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteTeacher", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deleteTeacher(id);
@@ -1635,34 +1982,46 @@ export async function deleteTeacherFromBackend(id: string): Promise<void> {
     console.error("deleteTeacherFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.TEACHERS,
-    getTeachers().filter((t) => t.id !== id),
-  );
 }
 
 // --- Students ---
 export async function saveStudentToBackend(student: Student): Promise<void> {
   const students = getStudents();
   const idx = students.findIndex((s) => s.id === student.id);
+  // Update localStorage cache immediately (optimistic)
+  if (idx >= 0) students[idx] = student;
+  else students.push(student);
+  setLS(KEYS.STUDENTS, students);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveStudent", payload: student });
+    return;
+  }
   const b = studentToBackend(student);
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateStudent(student.id, b);
-      students[idx] = student;
     } else {
       await be.addStudent(b);
-      students.push(student);
     }
   } catch (err) {
     console.error("saveStudentToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.STUDENTS, students);
 }
 
 export async function deleteStudentFromBackend(id: string): Promise<void> {
+  // Update cache immediately
+  setLS(
+    KEYS.STUDENTS,
+    getStudents().filter((s) => s.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteStudent", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deleteStudent(id);
@@ -1670,16 +2029,19 @@ export async function deleteStudentFromBackend(id: string): Promise<void> {
     console.error("deleteStudentFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.STUDENTS,
-    getStudents().filter((s) => s.id !== id),
-  );
 }
 
 // --- Principal ---
 export async function savePrincipalToBackend(
   profile: PrincipalProfile,
 ): Promise<void> {
+  // Save to localStorage immediately
+  setLS(KEYS.PRINCIPAL, profile);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "savePrincipal", payload: profile });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.savePrincipalProfile(principalToBackend(profile));
@@ -1687,13 +2049,21 @@ export async function savePrincipalToBackend(
     console.error("savePrincipalToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.PRINCIPAL, profile);
 }
 
 // --- Student Attendance ---
 export async function addAttendanceToBackend(
   record: AttendanceRecord,
 ): Promise<void> {
+  // Save to cache immediately
+  const all = getAttendance();
+  all.push(record);
+  setLS(KEYS.ATTENDANCE, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "addAttendance", payload: record });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.addStudentAttendance(attendanceToBackend(record));
@@ -1701,14 +2071,21 @@ export async function addAttendanceToBackend(
     console.error("addAttendanceToBackend failed:", err);
     throw err;
   }
-  const all = getAttendance();
-  all.push(record);
-  setLS(KEYS.ATTENDANCE, all);
 }
 
 export async function updateAttendanceInBackend(
   record: AttendanceRecord,
 ): Promise<void> {
+  // Update cache immediately
+  setLS(
+    KEYS.ATTENDANCE,
+    getAttendance().map((a) => (a.id === record.id ? record : a)),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "updateAttendance", payload: record });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.updateStudentAttendance(record.id, attendanceToBackend(record));
@@ -1716,16 +2093,27 @@ export async function updateAttendanceInBackend(
     console.error("updateAttendanceInBackend failed:", err);
     throw err;
   }
-  const all = getAttendance().map((a) => (a.id === record.id ? record : a));
-  setLS(KEYS.ATTENDANCE, all);
 }
 
 export async function saveAttendanceBatchToBackend(
   records: AttendanceRecord[],
 ): Promise<void> {
-  // For batch saves (marking attendance for whole class), add each new record
+  // Merge into local cache immediately
   const all = getAttendance();
-  const cachedIds = new Set(all.map((a) => a.id));
+  for (const r of records) {
+    const idx = all.findIndex((a) => a.id === r.id);
+    if (idx >= 0) all[idx] = r;
+    else all.push(r);
+  }
+  setLS(KEYS.ATTENDANCE, all);
+
+  if (isOfflineNow()) {
+    for (const r of records) {
+      enqueueOfflineOp({ type: "addAttendance", payload: r });
+    }
+    return;
+  }
+  const cachedIds = new Set(getAttendance().map((a) => a.id));
   try {
     const be = await getBackend();
     for (const r of records) {
@@ -1739,19 +2127,20 @@ export async function saveAttendanceBatchToBackend(
     console.error("saveAttendanceBatchToBackend failed:", err);
     throw err;
   }
-  // Merge into local cache
-  for (const r of records) {
-    const idx = all.findIndex((a) => a.id === r.id);
-    if (idx >= 0) all[idx] = r;
-    else all.push(r);
-  }
-  setLS(KEYS.ATTENDANCE, all);
 }
 
 // --- Teacher Attendance ---
 export async function addTeacherAttendanceToBackend(
   record: TeacherAttendance,
 ): Promise<void> {
+  const all = getTeacherAttendance();
+  all.push(record);
+  setLS(KEYS.TEACHER_ATTENDANCE, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "addTeacherAttendance", payload: record });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.addTeacherAttendance(teacherAttendanceToBackend(record));
@@ -1759,14 +2148,20 @@ export async function addTeacherAttendanceToBackend(
     console.error("addTeacherAttendanceToBackend failed:", err);
     throw err;
   }
-  const all = getTeacherAttendance();
-  all.push(record);
-  setLS(KEYS.TEACHER_ATTENDANCE, all);
 }
 
 export async function updateTeacherAttendanceInBackend(
   record: TeacherAttendance,
 ): Promise<void> {
+  setLS(
+    KEYS.TEACHER_ATTENDANCE,
+    getTeacherAttendance().map((a) => (a.id === record.id ? record : a)),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "updateTeacherAttendance", payload: record });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.updateTeacherAttendance(
@@ -1777,17 +2172,26 @@ export async function updateTeacherAttendanceInBackend(
     console.error("updateTeacherAttendanceInBackend failed:", err);
     throw err;
   }
-  const all = getTeacherAttendance().map((a) =>
-    a.id === record.id ? record : a,
-  );
-  setLS(KEYS.TEACHER_ATTENDANCE, all);
 }
 
 export async function saveTeacherAttendanceBatchToBackend(
   records: TeacherAttendance[],
 ): Promise<void> {
   const all = getTeacherAttendance();
-  const cachedIds = new Set(all.map((a) => a.id));
+  for (const r of records) {
+    const idx = all.findIndex((a) => a.id === r.id);
+    if (idx >= 0) all[idx] = r;
+    else all.push(r);
+  }
+  setLS(KEYS.TEACHER_ATTENDANCE, all);
+
+  if (isOfflineNow()) {
+    for (const r of records) {
+      enqueueOfflineOp({ type: "addTeacherAttendance", payload: r });
+    }
+    return;
+  }
+  const cachedIds = new Set(getTeacherAttendance().map((a) => a.id));
   try {
     const be = await getBackend();
     for (const r of records) {
@@ -1801,35 +2205,42 @@ export async function saveTeacherAttendanceBatchToBackend(
     console.error("saveTeacherAttendanceBatchToBackend failed:", err);
     throw err;
   }
-  for (const r of records) {
-    const idx = all.findIndex((a) => a.id === r.id);
-    if (idx >= 0) all[idx] = r;
-    else all.push(r);
-  }
-  setLS(KEYS.TEACHER_ATTENDANCE, all);
 }
 
 // --- Fees ---
 export async function saveFeeToBackend(fee: FeeRecord): Promise<void> {
   const all = getFees();
   const idx = all.findIndex((f) => f.id === fee.id);
+  if (idx >= 0) all[idx] = fee;
+  else all.push(fee);
+  setLS(KEYS.FEES, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveFee", payload: fee });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateFeeRecord(fee.id, feeToBackend(fee));
-      all[idx] = fee;
     } else {
       await be.addFeeRecord(feeToBackend(fee));
-      all.push(fee);
     }
   } catch (err) {
     console.error("saveFeeToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.FEES, all);
 }
 
 export async function saveFeesToBackend(fees: FeeRecord[]): Promise<void> {
+  setLS(KEYS.FEES, fees);
+
+  if (isOfflineNow()) {
+    for (const fee of fees) {
+      enqueueOfflineOp({ type: "saveFee", payload: fee });
+    }
+    return;
+  }
   const cachedIds = new Set(getFees().map((f) => f.id));
   try {
     const be = await getBackend();
@@ -1844,30 +2255,43 @@ export async function saveFeesToBackend(fees: FeeRecord[]): Promise<void> {
     console.error("saveFeesToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.FEES, fees);
 }
 
 // --- Results ---
 export async function saveResultToBackend(result: ExamResult): Promise<void> {
   const all = getResults();
   const idx = all.findIndex((r) => r.id === result.id);
+  if (idx >= 0) all[idx] = result;
+  else all.push(result);
+  setLS(KEYS.RESULTS, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveResult", payload: result });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateExamResult(result.id, resultToBackend(result));
-      all[idx] = result;
     } else {
       await be.addExamResult(resultToBackend(result));
-      all.push(result);
     }
   } catch (err) {
     console.error("saveResultToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.RESULTS, all);
 }
 
 export async function deleteResultFromBackend(id: string): Promise<void> {
+  setLS(
+    KEYS.RESULTS,
+    getResults().filter((r) => r.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteResult", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deleteExamResult(id);
@@ -1875,16 +2299,25 @@ export async function deleteResultFromBackend(id: string): Promise<void> {
     console.error("deleteResultFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.RESULTS,
-    getResults().filter((r) => r.id !== id),
-  );
 }
 
 export async function saveResultsBatchToBackend(
   results: ExamResult[],
 ): Promise<void> {
   const all = getResults();
+  for (const r of results) {
+    const idx = all.findIndex((x) => x.id === r.id);
+    if (idx >= 0) all[idx] = r;
+    else all.push(r);
+  }
+  setLS(KEYS.RESULTS, all);
+
+  if (isOfflineNow()) {
+    for (const r of results) {
+      enqueueOfflineOp({ type: "saveResult", payload: r });
+    }
+    return;
+  }
   const cachedIds = new Set(all.map((r) => r.id));
   try {
     const be = await getBackend();
@@ -1899,12 +2332,6 @@ export async function saveResultsBatchToBackend(
     console.error("saveResultsBatchToBackend failed:", err);
     throw err;
   }
-  for (const r of results) {
-    const idx = all.findIndex((x) => x.id === r.id);
-    if (idx >= 0) all[idx] = r;
-    else all.push(r);
-  }
-  setLS(KEYS.RESULTS, all);
 }
 
 // --- Notifications ---
@@ -1913,23 +2340,37 @@ export async function saveNotificationToBackend(
 ): Promise<void> {
   const all = getNotifications();
   const idx = all.findIndex((x) => x.id === n.id);
+  if (idx >= 0) all[idx] = n;
+  else all.push(n);
+  setLS(KEYS.NOTIFICATIONS, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveNotification", payload: n });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateNotification(n.id, notificationToBackend(n));
-      all[idx] = n;
     } else {
       await be.addNotification(notificationToBackend(n));
-      all.push(n);
     }
   } catch (err) {
     console.error("saveNotificationToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.NOTIFICATIONS, all);
 }
 
 export async function deleteNotificationFromBackend(id: string): Promise<void> {
+  setLS(
+    KEYS.NOTIFICATIONS,
+    getNotifications().filter((n) => n.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteNotification", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deleteNotification(id);
@@ -1937,33 +2378,43 @@ export async function deleteNotificationFromBackend(id: string): Promise<void> {
     console.error("deleteNotificationFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.NOTIFICATIONS,
-    getNotifications().filter((n) => n.id !== id),
-  );
 }
 
 // --- Homework ---
 export async function saveHomeworkToBackend(h: HomeworkPost): Promise<void> {
   const all = getHomework();
   const idx = all.findIndex((x) => x.id === h.id);
+  if (idx >= 0) all[idx] = h;
+  else all.push(h);
+  setLS(KEYS.HOMEWORK, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveHomework", payload: h });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateHomework(h.id, homeworkToBackend(h));
-      all[idx] = h;
     } else {
       await be.addHomework(homeworkToBackend(h));
-      all.push(h);
     }
   } catch (err) {
     console.error("saveHomeworkToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.HOMEWORK, all);
 }
 
 export async function deleteHomeworkFromBackend(id: string): Promise<void> {
+  setLS(
+    KEYS.HOMEWORK,
+    getHomework().filter((h) => h.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteHomework", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deleteHomework(id);
@@ -1971,10 +2422,6 @@ export async function deleteHomeworkFromBackend(id: string): Promise<void> {
     console.error("deleteHomeworkFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.HOMEWORK,
-    getHomework().filter((h) => h.id !== id),
-  );
 }
 
 // --- Calendar Events ---
@@ -1983,25 +2430,39 @@ export async function saveCalendarEventToBackend(
 ): Promise<void> {
   const all = getCalendarEvents();
   const idx = all.findIndex((x) => x.id === e.id);
+  if (idx >= 0) all[idx] = e;
+  else all.push(e);
+  setLS(KEYS.CALENDAR, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveCalendarEvent", payload: e });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateCalendarEvent(e.id, calendarEventToBackend(e));
-      all[idx] = e;
     } else {
       await be.addCalendarEvent(calendarEventToBackend(e));
-      all.push(e);
     }
   } catch (err) {
     console.error("saveCalendarEventToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.CALENDAR, all);
 }
 
 export async function deleteCalendarEventFromBackend(
   id: string,
 ): Promise<void> {
+  setLS(
+    KEYS.CALENDAR,
+    getCalendarEvents().filter((e) => e.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteCalendarEvent", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deleteCalendarEvent(id);
@@ -2009,55 +2470,69 @@ export async function deleteCalendarEventFromBackend(
     console.error("deleteCalendarEventFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.CALENDAR,
-    getCalendarEvents().filter((e) => e.id !== id),
-  );
 }
 
 // --- Leaves ---
 export async function saveLeaveToBackend(l: LeaveApplication): Promise<void> {
   const all = getLeaves();
   const idx = all.findIndex((x) => x.id === l.id);
+  if (idx >= 0) all[idx] = l;
+  else all.push(l);
+  setLS(KEYS.LEAVES, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveLeave", payload: l });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateLeaveApplication(l.id, leaveToBackend(l));
-      all[idx] = l;
     } else {
       await be.addLeaveApplication(leaveToBackend(l));
-      all.push(l);
     }
   } catch (err) {
     console.error("saveLeaveToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.LEAVES, all);
 }
 
 // --- Timetables ---
 export async function saveTimetableToBackend(t: Timetable): Promise<void> {
   const all = getTimetables();
   const idx = all.findIndex((x) => x.id === t.id);
+  if (idx >= 0) all[idx] = t;
+  else all.push(t);
+  setLS(KEYS.TIMETABLE, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveTimetable", payload: t });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateTimetable(t.id, timetableToBackend(t));
-      all[idx] = t;
     } else {
       await be.addTimetable(timetableToBackend(t));
-      all.push(t);
     }
   } catch (err) {
     console.error("saveTimetableToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.TIMETABLE, all);
 }
 
 export async function saveTimetablesToBackend(
   timetables: Timetable[],
 ): Promise<void> {
+  setLS(KEYS.TIMETABLE, timetables);
+
+  if (isOfflineNow()) {
+    for (const t of timetables) {
+      enqueueOfflineOp({ type: "saveTimetable", payload: t });
+    }
+    return;
+  }
   const cachedIds = new Set(getTimetables().map((t) => t.id));
   try {
     const be = await getBackend();
@@ -2072,30 +2547,42 @@ export async function saveTimetablesToBackend(
     console.error("saveTimetablesToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.TIMETABLE, timetables);
 }
 
 // --- Online Exams ---
 export async function saveExamToBackend(e: OnlineExam): Promise<void> {
   const all = getExams();
   const idx = all.findIndex((x) => x.id === e.id);
+  if (idx >= 0) all[idx] = e;
+  else all.push(e);
+  setLS(KEYS.EXAMS, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveExam", payload: e });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateExam(e.id, examToBackend(e));
-      all[idx] = e;
     } else {
       await be.addExam(examToBackend(e));
-      all.push(e);
     }
   } catch (err) {
     console.error("saveExamToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.EXAMS, all);
 }
 
 export async function saveExamsToBackend(exams: OnlineExam[]): Promise<void> {
+  setLS(KEYS.EXAMS, exams);
+
+  if (isOfflineNow()) {
+    for (const e of exams) {
+      enqueueOfflineOp({ type: "saveExam", payload: e });
+    }
+    return;
+  }
   const cachedIds = new Set(getExams().map((e) => e.id));
   try {
     const be = await getBackend();
@@ -2110,11 +2597,19 @@ export async function saveExamsToBackend(exams: OnlineExam[]): Promise<void> {
     console.error("saveExamsToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.EXAMS, exams);
 }
 
 // --- Exam Attempts ---
 export async function saveExamAttemptToBackend(a: ExamAttempt): Promise<void> {
+  // Save to cache immediately
+  const all = getExamAttempts();
+  all.push(a);
+  setLS(KEYS.EXAM_ATTEMPTS, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveExamAttempt", payload: a });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.addExamAttempt(examAttemptToBackend(a));
@@ -2122,9 +2617,6 @@ export async function saveExamAttemptToBackend(a: ExamAttempt): Promise<void> {
     console.error("saveExamAttemptToBackend failed:", err);
     throw err;
   }
-  const all = getExamAttempts();
-  all.push(a);
-  setLS(KEYS.EXAM_ATTEMPTS, all);
 }
 
 // --- Portfolio ---
@@ -2133,25 +2625,39 @@ export async function savePortfolioEntryToBackend(
 ): Promise<void> {
   const all = getPortfolio();
   const idx = all.findIndex((x) => x.id === p.id);
+  if (idx >= 0) all[idx] = p;
+  else all.push(p);
+  setLS(KEYS.PORTFOLIO, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "savePortfolioEntry", payload: p });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updatePortfolioEntry(p.id, portfolioToBackend(p));
-      all[idx] = p;
     } else {
       await be.addPortfolioEntry(portfolioToBackend(p));
-      all.push(p);
     }
   } catch (err) {
     console.error("savePortfolioEntryToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.PORTFOLIO, all);
 }
 
 export async function deletePortfolioEntryFromBackend(
   id: string,
 ): Promise<void> {
+  setLS(
+    KEYS.PORTFOLIO,
+    getPortfolio().filter((p) => p.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deletePortfolioEntry", payload: id });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.deletePortfolioEntry(id);
@@ -2159,10 +2665,6 @@ export async function deletePortfolioEntryFromBackend(
     console.error("deletePortfolioEntryFromBackend failed:", err);
     throw err;
   }
-  setLS(
-    KEYS.PORTFOLIO,
-    getPortfolio().filter((p) => p.id !== id),
-  );
 }
 
 // --- Suggestions ---
@@ -2171,26 +2673,37 @@ export async function saveSuggestionToBackend(
 ): Promise<void> {
   const all = getSuggestions();
   const idx = all.findIndex((x) => x.id === s.id);
+  if (idx >= 0) all[idx] = s;
+  else all.push(s);
+  setLS(KEYS.SUGGESTIONS, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveSuggestion", payload: s });
+    return;
+  }
   try {
     const be = await getBackend();
     if (idx >= 0) {
       await be.updateSuggestion(s.id, suggestionToBackend(s));
-      all[idx] = s;
     } else {
       await be.addSuggestion(suggestionToBackend(s));
-      all.push(s);
     }
   } catch (err) {
     console.error("saveSuggestionToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.SUGGESTIONS, all);
 }
 
 // --- Hall Ticket Design ---
 export async function saveHallTicketDesignToBackend(
   d: HallTicketDesign,
 ): Promise<void> {
+  setLS(KEYS.HALL_TICKET, d);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveHallTicketDesign", payload: d });
+    return;
+  }
   try {
     const be = await getBackend();
     await be.saveHallTicketDesign(hallTicketToBackend(d));
@@ -2198,7 +2711,67 @@ export async function saveHallTicketDesignToBackend(
     console.error("saveHallTicketDesignToBackend failed:", err);
     throw err;
   }
-  setLS(KEYS.HALL_TICKET, d);
+}
+// --- Daily Teacher Reports ---
+export async function addDailyReportToBackend(
+  report: DailyTeacherReport,
+): Promise<void> {
+  const all = getDailyReports();
+  all.push(report);
+  setLS(DAILY_REPORTS_KEY, all);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "addDailyReport", payload: report });
+    return;
+  }
+  try {
+    const be = await getBackend();
+    await be.addDailyReport(report);
+  } catch (err) {
+    console.error("addDailyReportToBackend failed:", err);
+    // Don't rethrow — already saved locally
+  }
+}
+
+export async function deleteDailyReportFromBackend(id: string): Promise<void> {
+  setLS(
+    DAILY_REPORTS_KEY,
+    getDailyReports().filter((r) => r.id !== id),
+  );
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "deleteDailyReport", payload: id });
+    return;
+  }
+  try {
+    const be = await getBackend();
+    await be.deleteDailyReport(id);
+  } catch (err) {
+    console.error("deleteDailyReportFromBackend failed:", err);
+  }
+}
+
+export async function syncDailyReportsFromBackend(): Promise<
+  DailyTeacherReport[]
+> {
+  try {
+    const be = await getBackend();
+    const items = await be.getAllDailyReports();
+    const mapped: DailyTeacherReport[] = items.map((r: DailyTeacherReport) => ({
+      id: r.id,
+      teacherId: r.teacherId,
+      date: r.date,
+      class_: r.class_,
+      subject: r.subject,
+      reportContent: r.reportContent,
+      submittedAt: r.submittedAt,
+    }));
+    setLS(DAILY_REPORTS_KEY, mapped);
+    return mapped;
+  } catch (err) {
+    console.error("syncDailyReportsFromBackend failed:", err);
+    return getDailyReports();
+  }
 }
 
 // ============================================================
@@ -2256,28 +2829,152 @@ export interface GameScoreRecord {
   playedAt: string;
 }
 
+const GAME_SCORES_KEY = "edu_game_scores";
+
 export async function saveGameScoreToBackend(
   record: GameScoreRecord,
 ): Promise<void> {
-  const b = await getBackend();
-  await b.saveGameScore(record);
+  // Save to localStorage immediately so leaderboard works offline
+  const cached = getLS<GameScoreRecord[]>(GAME_SCORES_KEY, []);
+  // Keep only the best score per student per game
+  const existing = cached.findIndex(
+    (s) => s.studentId === record.studentId && s.gameId === record.gameId,
+  );
+  if (existing >= 0) {
+    if (Number(record.score) > Number(cached[existing].score)) {
+      cached[existing] = record;
+    }
+  } else {
+    cached.push(record);
+  }
+  setLS(GAME_SCORES_KEY, cached);
+
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveGameScore", payload: record });
+    return;
+  }
+  try {
+    const b = await getBackend();
+    await b.saveGameScore(record);
+  } catch (err) {
+    console.error("saveGameScoreToBackend failed:", err);
+    // Don't throw — score is already saved locally
+  }
 }
 
 export async function getGameLeaderboardFromBackend(
   gameId: string,
   studentClass: string,
 ): Promise<GameScoreRecord[]> {
-  const b = await getBackend();
-  // The backend method uses 'class' as parameter name (reserved keyword workaround)
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const scores = await b.getGameLeaderboard(gameId, studentClass);
-  return scores as GameScoreRecord[];
+  // Offline fallback: filter cached scores
+  if (isOfflineNow()) {
+    const cached = getLS<GameScoreRecord[]>(GAME_SCORES_KEY, []);
+    return cached
+      .filter((s) => s.gameId === gameId && s.class === studentClass)
+      .sort((a, b) => Number(b.score) - Number(a.score))
+      .slice(0, 10);
+  }
+  try {
+    const b = await getBackend();
+    // The backend method uses 'class' as parameter name (reserved keyword workaround)
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
+    const scores = await b.getGameLeaderboard(gameId, studentClass);
+    return scores as GameScoreRecord[];
+  } catch {
+    // Fallback to local cache on error
+    const cached = getLS<GameScoreRecord[]>(GAME_SCORES_KEY, []);
+    return cached
+      .filter((s) => s.gameId === gameId && s.class === studentClass)
+      .sort((a, b) => Number(b.score) - Number(a.score))
+      .slice(0, 10);
+  }
 }
 
 export async function getMyGameScoresFromBackend(
   studentId: string,
 ): Promise<GameScoreRecord[]> {
-  const b = await getBackend();
-  const scores = await b.getMyGameScores(studentId);
-  return scores as GameScoreRecord[];
+  if (isOfflineNow()) {
+    const cached = getLS<GameScoreRecord[]>(GAME_SCORES_KEY, []);
+    return cached.filter((s) => s.studentId === studentId);
+  }
+  try {
+    const b = await getBackend();
+    const scores = await b.getMyGameScores(studentId);
+    return scores as GameScoreRecord[];
+  } catch {
+    const cached = getLS<GameScoreRecord[]>(GAME_SCORES_KEY, []);
+    return cached.filter((s) => s.studentId === studentId);
+  }
+}
+
+// ============================================================
+// Financial Records (Expenses & Income)
+// ============================================================
+export interface FinancialRecord {
+  id: string;
+  type: "expense" | "income";
+  category: string;
+  description: string;
+  amount: number;
+  date: string; // ISO date string
+  createdAt: string;
+  receiptNo?: string;
+  voucherNumber?: string;
+  sourceType?: "manual" | "fee"; // fee = auto-imported from fee payment
+  sourceFeeId?: string; // reference to original FeeRecord id
+}
+
+const FINANCIAL_KEY = "edu_financial_records";
+
+export function getFinancialRecords(): FinancialRecord[] {
+  return getLS<FinancialRecord[]>(FINANCIAL_KEY, []);
+}
+
+export function saveFinancialRecord(record: FinancialRecord): void {
+  const all = getFinancialRecords();
+  const idx = all.findIndex((r) => r.id === record.id);
+  if (idx >= 0) {
+    all[idx] = record;
+  } else {
+    all.push(record);
+  }
+  setLS(FINANCIAL_KEY, all);
+}
+
+export function deleteFinancialRecord(id: string): void {
+  const all = getFinancialRecords().filter((r) => r.id !== id);
+  setLS(FINANCIAL_KEY, all);
+}
+
+// ============================================================
+// Vehicle Fee helpers (stored inside the Student record)
+// ============================================================
+
+export function getStudentVehicleFee(
+  studentId: string,
+): VehicleFeeRecord | null {
+  const student = getStudentById(studentId);
+  return student?.vehicleFee ?? null;
+}
+
+export function updateStudentVehicleFee(
+  studentId: string,
+  record: VehicleFeeRecord,
+): void {
+  const students = getStudents();
+  const idx = students.findIndex((s) => s.id === studentId);
+  if (idx < 0) return;
+  students[idx] = { ...students[idx], vehicleFee: record };
+  setLS(KEYS.STUDENTS, students);
+
+  // Best-effort backend sync — enqueue offline if needed
+  if (isOfflineNow()) {
+    enqueueOfflineOp({ type: "saveStudent", payload: students[idx] });
+    return;
+  }
+  getBackend()
+    .then((be) => be.updateStudent(studentId, studentToBackend(students[idx])))
+    .catch((err) =>
+      console.warn("updateStudentVehicleFee backend sync failed:", err),
+    );
 }

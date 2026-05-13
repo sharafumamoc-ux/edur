@@ -35,6 +35,14 @@ actor {
     photo : Text; // base64
   };
 
+  public type VehicleFeeRecord = {
+    status : Text; // "Paid" | "Unpaid" | "Not Applicable"
+    amount : Text;
+    receiptNo : Text;
+    updatedBy : Text;
+    updatedDate : Text;
+  };
+
   public type Student = {
     id : Text;
     password : Text;
@@ -46,6 +54,7 @@ actor {
     teacherId : Text;
     role : Text; // always "student"
     photo : Text; // base64
+    vehicleFeeStatus : ?VehicleFeeRecord;
   };
 
   public type StudentAttendance = {
@@ -225,6 +234,29 @@ actor {
     playedAt : Text;
   };
 
+  public type FinancialRecord = {
+    id : Text;
+    type_ : Text; // income/expense
+    category : Text;
+    description : Text;
+    amount : Float;
+    date : Text;
+    receiptNumber : Text;
+    voucherNumber : Text;
+    addedBy : Text;
+    isFeeImport : Bool;
+  };
+  public type DailyTeacherReport = {
+    id : Text;
+    teacherId : Text;
+    date : Text; // YYYY-MM-DD
+    class_ : Text;
+    subject : Text;
+    reportContent : Text;
+    submittedAt : Text; // ISO timestamp
+  };
+
+
   ///////////////// INITIAL DATA ////////////////////
 
   public type AuthResult = {
@@ -271,6 +303,8 @@ actor {
   var portfolioEntries = List.empty<PortfolioEntry>();
   var suggestions = List.empty<Suggestion>();
   var gameScores = List.empty<GameScore>();
+  var financialRecords = List.empty<FinancialRecord>();
+  var dailyReports = List.empty<DailyTeacherReport>();
 
   // Principal and Hall Ticket (single record)
   public query ({ caller }) func getPrincipalProfile() : async PrincipalProfile {
@@ -383,6 +417,7 @@ actor {
       teacherId = "TCH_001";
       role = "student";
       photo = "";
+      vehicleFeeStatus = null;
     });
 
     students.add({
@@ -396,6 +431,7 @@ actor {
       teacherId = "TCH_001";
       role = "student";
       photo = "";
+      vehicleFeeStatus = null;
     });
 
     students.add({
@@ -409,6 +445,7 @@ actor {
       teacherId = "TCH_002";
       role = "student";
       photo = "";
+      vehicleFeeStatus = null;
     });
 
     students.add({
@@ -422,6 +459,7 @@ actor {
       teacherId = "TCH_002";
       role = "student";
       photo = "";
+      vehicleFeeStatus = null;
     });
 
     students.add({
@@ -435,6 +473,7 @@ actor {
       teacherId = "TCH_003";
       role = "student";
       photo = "";
+      vehicleFeeStatus = null;
     });
   };
 
@@ -530,9 +569,35 @@ actor {
     students := students.filter(func(s) { s.id != id });
   };
 
+  public func updateVehicleFee(studentId : Text, status : Text, amount : Text, receiptNo : Text, updatedBy : Text, updatedDate : Text) : async Bool {
+    let existing = students.find(func(s) { s.id == studentId });
+    switch (existing) {
+      case (null) { false };
+      case (?s) {
+        let updated = {
+          s with
+          vehicleFeeStatus = ?{
+            status;
+            amount;
+            receiptNo;
+            updatedBy;
+            updatedDate;
+          }
+        };
+        students := students.filter(func(st) { st.id != studentId });
+        students.add(updated);
+        true;
+      };
+    };
+  };
+
   // STUDENT ATTENDANCE
   public query ({ caller }) func getAllStudentAttendance() : async [StudentAttendance] {
     studentAttendance.toArray();
+  };
+
+  public query ({ caller }) func getStudentAttendanceForDate(date : Text) : async [StudentAttendance] {
+    studentAttendance.filter(func(a) { a.date == date }).toArray();
   };
 
   public func addStudentAttendance(attendance : StudentAttendance) : async () {
@@ -585,6 +650,11 @@ actor {
   };
 
   // FEE RECORDS
+  public query ({ caller }) func getAllFees() : async [FeeRecord] {
+    feeRecords.toArray();
+  };
+
+  // Alias for compatibility
   public query ({ caller }) func getAllFeeRecords() : async [FeeRecord] {
     feeRecords.toArray();
   };
@@ -720,14 +790,39 @@ actor {
   };
 
   // LEAVE APPLICATIONS
+  public query ({ caller }) func getAllLeaves() : async [LeaveApplication] {
+    leaveApplications.toArray();
+  };
+
+  // Alias for compatibility
   public query ({ caller }) func getAllLeaveApplications() : async [LeaveApplication] {
     leaveApplications.toArray();
   };
 
+  public func addLeave(application : LeaveApplication) : async () {
+    leaveApplications.add(application);
+  };
+
+  // Alias for compatibility
   public func addLeaveApplication(application : LeaveApplication) : async () {
     leaveApplications.add(application);
   };
 
+  public func updateLeave(id : Text, application : LeaveApplication) : async Bool {
+    let filtered = leaveApplications.filter(func(a) { a.id != id });
+    let originalSize = leaveApplications.size();
+    let newSize = filtered.size();
+
+    if (newSize < originalSize) {
+      leaveApplications := filtered;
+      leaveApplications.add(application);
+      true;
+    } else {
+      false;
+    };
+  };
+
+  // Alias for compatibility
   public func updateLeaveApplication(id : Text, application : LeaveApplication) : async Bool {
     let filtered = leaveApplications.filter(func(a) { a.id != id });
     let originalSize = leaveApplications.size();
@@ -742,6 +837,11 @@ actor {
     };
   };
 
+  public func deleteLeave(id : Text) : async () {
+    leaveApplications := leaveApplications.filter(func(a) { a.id != id });
+  };
+
+  // Alias for compatibility
   public func deleteLeaveApplication(id : Text) : async () {
     leaveApplications := leaveApplications.filter(func(a) { a.id != id });
   };
@@ -881,20 +981,98 @@ actor {
     suggestions := suggestions.filter(func(s) { s.id != id });
   };
 
+  // FINANCIAL RECORDS (expenses & income)
+  public query ({ caller }) func getAllFinancialRecords() : async [FinancialRecord] {
+    financialRecords.toArray();
+  };
+
+  public func addFinancialRecord(record : FinancialRecord) : async () {
+    financialRecords.add(record);
+  };
+
+  public func updateFinancialRecord(id : Text, record : FinancialRecord) : async Bool {
+    let filtered = financialRecords.filter(func(r) { r.id != id });
+    let originalSize = financialRecords.size();
+    let newSize = filtered.size();
+
+    if (newSize < originalSize) {
+      financialRecords := filtered;
+      financialRecords.add(record);
+      true;
+    } else {
+      false;
+    };
+  };
+
+  public func deleteFinancialRecord(id : Text) : async () {
+    financialRecords := financialRecords.filter(func(r) { r.id != id });
+  };
+
+  // DAILY TEACHER REPORTS
+  public query ({ caller }) func getAllDailyReports() : async [DailyTeacherReport] {
+    dailyReports.toArray();
+  };
+
+  public query ({ caller }) func getDailyReportsByTeacher(teacherId : Text) : async [DailyTeacherReport] {
+    dailyReports.filter(func(r) { r.teacherId == teacherId }).toArray();
+  };
+
+  public query ({ caller }) func getDailyReportsByDate(date : Text) : async [DailyTeacherReport] {
+    dailyReports.filter(func(r) { r.date == date }).toArray();
+  };
+
+  public func addDailyReport(report : DailyTeacherReport) : async Bool {
+    dailyReports.add(report);
+    true;
+  };
+
+  public func updateDailyReport(id : Text, report : DailyTeacherReport) : async Bool {
+    let filtered = dailyReports.filter(func(r) { r.id != id });
+    let originalSize = dailyReports.size();
+    let newSize = filtered.size();
+
+    if (newSize < originalSize) {
+      dailyReports := filtered;
+      dailyReports.add(report);
+      true;
+    } else {
+      false;
+    };
+  };
+
+  public func deleteDailyReport(id : Text) : async Bool {
+    let filtered = dailyReports.filter(func(r) { r.id != id });
+    let originalSize = dailyReports.size();
+    let newSize = filtered.size();
+
+    if (newSize < originalSize) {
+      dailyReports := filtered;
+      true;
+    } else {
+      false;
+    };
+  };
+
   ///////////////////// GAME SCORES ///////////////////////
 
   public func saveGameScore(gameScore : GameScore) : async () {
-    // If entry exists for student+game, only update if new score is better.
-    gameScores := gameScores.filter(
-      func(s) {
-        if (s.studentId == gameScore.studentId and s.gameId == gameScore.gameId) {
-          return isBetterScore(gameScore, s);
-        } else {
-          true;
-        };
-      }
+    // If entry exists for student+game, only keep if new score is better.
+    let existing = gameScores.find(
+      func(s) { s.studentId == gameScore.studentId and s.gameId == gameScore.gameId }
     );
-    gameScores.add(gameScore);
+    switch (existing) {
+      case (?old) {
+        if (isBetterScore(gameScore, old)) {
+          gameScores := gameScores.filter(
+            func(s) { not (s.studentId == gameScore.studentId and s.gameId == gameScore.gameId) }
+          );
+          gameScores.add(gameScore);
+        };
+      };
+      case (null) {
+        gameScores.add(gameScore);
+      };
+    };
   };
 
   public query ({ caller }) func getGameScoresForStudent(studentId : Text) : async [GameScore] {
@@ -908,12 +1086,9 @@ actor {
   public query ({ caller }) func getGameLeaderboard(gameId : Text, class_ : Text) : async [GameScore] {
     let filtered = gameScores.filter(
       func(s) { s.gameId == gameId and s.class_ == class_ }
-    );
+    ).toArray();
 
-    let sorted = filtered.toArray().sort(
-      compareScores
-    );
-
+    let sorted = filtered.sort(compareScores);
     sorted.sliceToArray(0, Nat.min(sorted.size(), 10));
   };
 
@@ -930,18 +1105,13 @@ actor {
   };
 
   func compareScores(a : GameScore, b : GameScore) : Order.Order {
-    switch (Nat.compare(b.stars, a.stars)) {
-      case (#less) { #greater };
-      case (#greater) { #less };
-      case (#equal) {
-        switch (Nat.compare(b.score, a.score)) {
-          case (#less) { #greater };
-          case (#greater) { #less };
-          case (#equal) {
-            Nat.compare(b.total, a.total);
-          };
-        };
-      };
-    };
+    // Sort descending by stars, then score, then total
+    if (b.stars > a.stars) { return #less };
+    if (b.stars < a.stars) { return #greater };
+    if (b.score > a.score) { return #less };
+    if (b.score < a.score) { return #greater };
+    if (b.total > a.total) { return #less };
+    if (b.total < a.total) { return #greater };
+    #equal;
   };
 };

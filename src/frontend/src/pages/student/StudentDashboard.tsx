@@ -15,6 +15,7 @@ import {
   MessageSquare,
   TrendingUp,
 } from "@/components/DashboardLayout";
+import StudentWelcomeScreen from "@/components/StudentWelcomeScreen";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +43,7 @@ import {
   type ExamAttempt,
   type LeaveApplication,
   type SuggestionQuery,
+  type VehicleFeeRecord,
   calcAttendancePercent,
   formatDate,
   generateId,
@@ -541,8 +543,14 @@ function MyTimetable({ studentClass }: { studentClass: string }) {
     return (
       <div>
         <h2 className="section-title">My Timetable</h2>
-        <div className="bg-card border border-border rounded-lg p-12 text-center text-muted-foreground">
-          Timetable not uploaded yet by your class teacher
+        <div className="bg-card border border-border rounded-lg p-12 text-center">
+          <div className="text-4xl mb-3">📅</div>
+          <p className="text-base font-medium text-foreground">
+            No timetable has been set for your class yet.
+          </p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Please check back later or ask your class teacher.
+          </p>
         </div>
       </div>
     );
@@ -552,10 +560,13 @@ function MyTimetable({ studentClass }: { studentClass: string }) {
     return (
       <div>
         <h2 className="section-title">My Timetable</h2>
-        <div className="bg-card border border-border rounded-lg p-12 text-center text-muted-foreground">
-          <p className="text-base font-medium">Timetable not yet approved</p>
-          <p className="text-sm mt-1">
-            The timetable has been submitted but is awaiting final approval from
+        <div className="bg-card border border-border rounded-lg p-12 text-center">
+          <div className="text-4xl mb-3">⏳</div>
+          <p className="text-base font-medium text-foreground">
+            Timetable pending approval
+          </p>
+          <p className="text-sm text-muted-foreground mt-1">
+            The timetable has been submitted and is awaiting final approval from
             the principal.
           </p>
         </div>
@@ -889,6 +900,8 @@ function OnlineExamsStudent({ user }: { user: CurrentUser }) {
 // ============================================================
 function FeeStatus({ studentId }: { studentId: string }) {
   const fees = getStudentFees(studentId);
+  const student = getStudentById(studentId);
+  const vehicleFee: VehicleFeeRecord | null = student?.vehicleFee ?? null;
 
   const totalPaid = fees
     .filter((f) => f.status === "paid")
@@ -917,10 +930,96 @@ function FeeStatus({ studentId }: { studentId: string }) {
     );
   };
 
+  const vehicleStatusBadge = (status: VehicleFeeRecord["status"]) => {
+    if (status === "Paid")
+      return (
+        <span className="badge-success inline-flex items-center px-2 py-0.5 rounded text-xs font-medium">
+          Paid
+        </span>
+      );
+    if (status === "Unpaid")
+      return (
+        <span className="badge-destructive inline-flex items-center px-2 py-0.5 rounded text-xs font-medium">
+          Unpaid
+        </span>
+      );
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground">
+        Not Applicable
+      </span>
+    );
+  };
+
   return (
     <div>
       <h2 className="section-title">Fee Status</h2>
       <p className="section-subtitle">Payment history and pending dues</p>
+
+      {/* Vehicle Fee Card */}
+      <div
+        className="bg-card border border-border rounded-xl p-5 mb-6"
+        data-ocid="fee.vehicle_fee.card"
+      >
+        <div className="flex items-center gap-3 mb-4">
+          <div
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-lg shrink-0"
+            style={{ backgroundColor: "oklch(0.92 0.08 264)" }}
+          >
+            🚌
+          </div>
+          <div>
+            <h3 className="font-semibold text-foreground">Vehicle Fee</h3>
+            <p className="text-xs text-muted-foreground">
+              School bus / transport fee status
+            </p>
+          </div>
+        </div>
+
+        {vehicleFee ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Status</p>
+              {vehicleStatusBadge(vehicleFee.status)}
+            </div>
+            {vehicleFee.amount && vehicleFee.status !== "Not Applicable" && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-1">Amount</p>
+                <p className="text-sm font-semibold text-foreground">
+                  ₹{vehicleFee.amount}
+                </p>
+              </div>
+            )}
+            {vehicleFee.receiptNo && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-1">Receipt No</p>
+                <p className="text-sm font-medium text-foreground">
+                  {vehicleFee.receiptNo}
+                </p>
+              </div>
+            )}
+            {vehicleFee.updatedDate && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-1">
+                  Last Updated
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {formatDate(vehicleFee.updatedDate)}
+                  {vehicleFee.updatedBy && ` by ${vehicleFee.updatedBy}`}
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground">
+              Not Applicable
+            </span>
+            <p className="text-xs text-muted-foreground">
+              No vehicle fee record set by teacher or principal
+            </p>
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 gap-4 mb-6">
         <div className="stat-card">
@@ -1888,6 +1987,10 @@ function AIAssistant({ user, studentClass }: AIAssistantProps) {
 export default function StudentDashboard({ user, onLogout }: Props) {
   const [section, setSection] = useState("overview");
   const [hasVisitedAssistant, setHasVisitedAssistant] = useState(false);
+  const welcomeKey = `edur_welcomed_${user.id}`;
+  const [showWelcome, setShowWelcome] = useState(
+    () => !sessionStorage.getItem(welcomeKey),
+  );
   const student = getStudentById(user.id);
   const studentClass = student?.class ?? user.class ?? "10A";
 
@@ -1901,6 +2004,11 @@ export default function StudentDashboard({ user, onLogout }: Props) {
       id: "overview",
       label: "Overview",
       icon: <LayoutDashboard className="w-4 h-4" />,
+    },
+    {
+      id: "games",
+      label: "Learning Games",
+      icon: <Gamepad2 className="w-4 h-4" />,
     },
     {
       id: "results",
@@ -1957,11 +2065,6 @@ export default function StudentDashboard({ user, onLogout }: Props) {
       label: "AI Assistant",
       icon: <Bot className="w-4 h-4" />,
     },
-    {
-      id: "games",
-      label: "Learning Games",
-      icon: <Gamepad2 className="w-4 h-4" />,
-    },
   ];
 
   const renderSection = () => {
@@ -2004,33 +2107,43 @@ export default function StudentDashboard({ user, onLogout }: Props) {
   };
 
   return (
-    <DashboardLayout
-      user={user}
-      navItems={navItems}
-      activeSection={section}
-      onSectionChange={(s) => {
-        if (s === "assistant") setHasVisitedAssistant(true);
-        setSection(s);
-      }}
-      onLogout={onLogout}
-    >
-      {renderSection()}
-
-      {/* Floating AI Assistant button */}
-      {section !== "assistant" && (
-        <button
-          type="button"
-          onClick={openAssistant}
-          data-ocid="ai_assistant.floating_button"
-          className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg hover:shadow-xl hover:scale-105 transition-all duration-200 flex items-center justify-center"
-          title="Open AI Assistant"
-        >
-          <Bot className="w-6 h-6" />
-          {!hasVisitedAssistant && (
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-destructive rounded-full animate-pulse" />
-          )}
-        </button>
+    <>
+      {showWelcome && (
+        <StudentWelcomeScreen
+          studentName={user.name}
+          studentId={user.id}
+          photoUrl={student?.photo}
+          onDismiss={() => setShowWelcome(false)}
+        />
       )}
-    </DashboardLayout>
+      <DashboardLayout
+        user={user}
+        navItems={navItems}
+        activeSection={section}
+        onSectionChange={(s) => {
+          if (s === "assistant") setHasVisitedAssistant(true);
+          setSection(s);
+        }}
+        onLogout={onLogout}
+      >
+        {renderSection()}
+
+        {/* Floating AI Assistant button */}
+        {section !== "assistant" && (
+          <button
+            type="button"
+            onClick={openAssistant}
+            data-ocid="ai_assistant.floating_button"
+            className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg hover:shadow-xl hover:scale-105 transition-all duration-200 flex items-center justify-center"
+            title="Open AI Assistant"
+          >
+            <Bot className="w-6 h-6" />
+            {!hasVisitedAssistant && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 bg-destructive rounded-full animate-pulse" />
+            )}
+          </button>
+        )}
+      </DashboardLayout>
+    </>
   );
 }

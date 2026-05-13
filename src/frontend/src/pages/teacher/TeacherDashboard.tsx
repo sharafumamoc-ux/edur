@@ -47,9 +47,12 @@ import { usePagination } from "@/hooks/usePagination";
 import {
   type AttendanceRecord,
   type CurrentUser,
+  type DailyTeacherReport,
   type ExamQuestion,
   type ExamResult,
   type FeeRecord,
+  type FinancialRecord,
+  type HallTicketDesign,
   type HomeworkPost,
   type LeaveApplication,
   type OnlineExam,
@@ -57,17 +60,23 @@ import {
   type Student,
   type TeacherAttendance,
   type Timetable,
+  type VehicleFeeRecord,
+  addDailyReportToBackend,
   addTeacherAttendanceToBackend,
   calcAttendancePercent,
+  deleteDailyReportFromBackend,
   deleteHomeworkFromBackend,
   deletePortfolioEntryFromBackend,
   deleteStudentFromBackend,
   formatDate,
   generateId,
   getAttendance,
+  getDailyReports,
   getExams,
   getFees,
+  getFinancialRecords,
   getGrade,
+  getHallTicketDesign,
   getHomework,
   getLeaves,
   getNotifications,
@@ -85,6 +94,7 @@ import {
   saveExams,
   saveFeeToBackend,
   saveFees,
+  saveFinancialRecord,
   saveHomework,
   saveHomeworkToBackend,
   saveLeaveToBackend,
@@ -99,15 +109,19 @@ import {
   saveTimetableToBackend,
   saveTimetables,
   syncStudentsFromBackend,
+  updateStudentVehicleFee,
   updateTeacherAttendanceInBackend,
 } from "@/store/data";
 import {
   BookOpen,
+  Bus,
   Calendar,
+  CheckSquare,
   Eye,
   FileText,
   Plus,
   Printer,
+  Square,
   Trash2,
   User,
   UserCheck,
@@ -422,6 +436,33 @@ function ManageStudents({
                     </p>
                   </div>
                 </div>
+              </div>
+              <div className="space-y-1">
+                <Label>Class</Label>
+                <Select
+                  value={form.class}
+                  onValueChange={(v) => setForm((f) => ({ ...f, class: v }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select class" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[
+                      "LKG A",
+                      "LKG B",
+                      "UKG A",
+                      "UKG B",
+                      "GRADE I",
+                      "GRADE II",
+                      "GRADE III",
+                      "GRADE IV",
+                    ].map((cls) => (
+                      <SelectItem key={cls} value={cls}>
+                        {cls}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               {(
                 [
@@ -744,6 +785,27 @@ function FeeUpdates({ teacherId }: { teacherId: string }) {
       saveFees([...fees, newFee]);
     }
     setFees((prev) => [...prev, newFee]);
+    // Auto-add to income if fee is paid
+    if (newFee.status === "paid") {
+      const existingIncome = getFinancialRecords().find(
+        (r) => r.sourceFeeId === newFee.id,
+      );
+      if (!existingIncome) {
+        const student = editStudent;
+        saveFinancialRecord({
+          id: generateId("fin"),
+          type: "income",
+          category: "Fee Collection",
+          description: `Fee from ${student ? student.name : newFee.studentId}`,
+          amount: newFee.amount,
+          date: newFee.date,
+          createdAt: new Date().toISOString(),
+          receiptNo: newFee.receiptNumber || undefined,
+          sourceType: "fee",
+          sourceFeeId: newFee.id,
+        } as FinancialRecord);
+      }
+    }
     setEditStudent(null);
     toast.success("Fee record updated");
   };
@@ -910,8 +972,208 @@ function FeeUpdates({ teacherId }: { teacherId: string }) {
 }
 
 // ============================================================
-// Upload Marks
+// Vehicle Fee Updates
 // ============================================================
+function VehicleFeeUpdates({
+  teacherId,
+  teacherName,
+}: { teacherId: string; teacherName: string }) {
+  const [students, setStudents] = useState<Student[]>(() =>
+    getStudentsByTeacher(teacherId),
+  );
+  const [editStudent, setEditStudent] = useState<Student | null>(null);
+  const [vForm, setVForm] = useState<{
+    status: VehicleFeeRecord["status"];
+    amount: string;
+    receiptNo: string;
+  }>({ status: "Not Applicable", amount: "", receiptNo: "" });
+
+  const refresh = () => setStudents(getStudentsByTeacher(teacherId));
+
+  const openEdit = (s: Student) => {
+    setEditStudent(s);
+    setVForm({
+      status: s.vehicleFee?.status ?? "Not Applicable",
+      amount: s.vehicleFee?.amount ?? "",
+      receiptNo: s.vehicleFee?.receiptNo ?? "",
+    });
+  };
+
+  const handleSave = () => {
+    if (!editStudent) return;
+    const record: VehicleFeeRecord = {
+      status: vForm.status,
+      amount: vForm.status === "Not Applicable" ? "" : vForm.amount,
+      receiptNo: vForm.status === "Paid" ? vForm.receiptNo : "",
+      updatedBy: teacherName,
+      updatedDate: new Date().toISOString().split("T")[0],
+    };
+    updateStudentVehicleFee(editStudent.id, record);
+    refresh();
+    setEditStudent(null);
+    toast.success("Vehicle fee status updated");
+  };
+
+  const vehicleStatusBadge = (status?: VehicleFeeRecord["status"]) => {
+    if (!status || status === "Not Applicable")
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground">
+          Not Applicable
+        </span>
+      );
+    if (status === "Paid")
+      return (
+        <span className="badge-success inline-flex items-center px-2 py-0.5 rounded text-xs font-medium">
+          Paid
+        </span>
+      );
+    return (
+      <span className="badge-destructive inline-flex items-center px-2 py-0.5 rounded text-xs font-medium">
+        Unpaid
+      </span>
+    );
+  };
+
+  return (
+    <div>
+      <h2 className="section-title">Vehicle Fee Updates</h2>
+      <p className="section-subtitle">
+        Update transport fee status for your students
+      </p>
+
+      <div className="bg-card border border-border rounded-lg overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Student</TableHead>
+              <TableHead>Roll No</TableHead>
+              <TableHead>Vehicle Fee Status</TableHead>
+              <TableHead>Amount</TableHead>
+              <TableHead>Receipt No</TableHead>
+              <TableHead>Last Updated</TableHead>
+              <TableHead>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {students.map((s) => (
+              <TableRow
+                key={s.id}
+                data-ocid={`vehicle_fee.item.${s.rollNo || s.id}`}
+              >
+                <TableCell className="font-medium">{s.name}</TableCell>
+                <TableCell>{s.rollNo}</TableCell>
+                <TableCell>
+                  {vehicleStatusBadge(s.vehicleFee?.status)}
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {s.vehicleFee?.amount ? `₹${s.vehicleFee.amount}` : "—"}
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {s.vehicleFee?.receiptNo || "—"}
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {s.vehicleFee?.updatedDate
+                    ? formatDate(s.vehicleFee.updatedDate)
+                    : "—"}
+                </TableCell>
+                <TableCell>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => openEdit(s)}
+                    data-ocid={`vehicle_fee.edit_button.${s.rollNo || s.id}`}
+                  >
+                    Update
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+            {students.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={7}
+                  className="text-center text-muted-foreground py-6"
+                  data-ocid="vehicle_fee.empty_state"
+                >
+                  No students assigned to you
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <Dialog
+        open={!!editStudent}
+        onOpenChange={(o) => !o && setEditStudent(null)}
+      >
+        <DialogContent className="max-w-sm" data-ocid="vehicle_fee.dialog">
+          <DialogHeader>
+            <DialogTitle>Vehicle Fee — {editStudent?.name}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 mt-2">
+            <div className="space-y-1">
+              <Label>Status</Label>
+              <Select
+                value={vForm.status}
+                onValueChange={(v) =>
+                  setVForm((f) => ({
+                    ...f,
+                    status: v as VehicleFeeRecord["status"],
+                  }))
+                }
+              >
+                <SelectTrigger data-ocid="vehicle_fee.status.select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Paid">Paid</SelectItem>
+                  <SelectItem value="Unpaid">Unpaid</SelectItem>
+                  <SelectItem value="Not Applicable">Not Applicable</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {vForm.status !== "Not Applicable" && (
+              <div className="space-y-1">
+                <Label>Amount (₹)</Label>
+                <Input
+                  type="number"
+                  value={vForm.amount}
+                  onChange={(e) =>
+                    setVForm((f) => ({ ...f, amount: e.target.value }))
+                  }
+                  placeholder="e.g. 1500"
+                  data-ocid="vehicle_fee.amount.input"
+                />
+              </div>
+            )}
+            {vForm.status === "Paid" && (
+              <div className="space-y-1">
+                <Label>Receipt Number</Label>
+                <Input
+                  value={vForm.receiptNo}
+                  onChange={(e) =>
+                    setVForm((f) => ({ ...f, receiptNo: e.target.value }))
+                  }
+                  placeholder="e.g. VF-2026-001"
+                  data-ocid="vehicle_fee.receipt.input"
+                />
+              </div>
+            )}
+            <Button
+              className="w-full"
+              onClick={handleSave}
+              data-ocid="vehicle_fee.save_button"
+            >
+              Save Vehicle Fee
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
 function UploadMarks({
   teacherId,
   teacherClass,
@@ -2149,31 +2411,397 @@ function OnlineExamsTeacher({
 // ============================================================
 function HallTickets({
   teacherId,
-  teacherClass,
+  teacherClass: _teacherClass,
 }: { teacherId: string; teacherClass: string }) {
   const students = getStudentsByTeacher(teacherId);
-  const teacher = getTeacherById(teacherId);
-  const [selectedId, setSelectedId] = useState(students[0]?.id ?? "");
-  const student = students.find((s) => s.id === selectedId);
+  const design: HallTicketDesign = getHallTicketDesign();
+  const principalProfile = getPrincipalProfile();
+  const logoSrc =
+    principalProfile.institutionLogo ||
+    "/assets/generated/rahmaniyya-logo-transparent.dim_300x300.png";
 
-  const exams = getExams().filter(
-    (e) => e.class === teacherClass && e.status === "active",
+  // Mode: single | custom | bulk
+  const [mode, setMode] = useState<"single" | "custom" | "bulk">("single");
+  const [selectedId, setSelectedId] = useState(students[0]?.id ?? "");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const borderStyleMap: Record<HallTicketDesign["borderStyle"], string> = {
+    solid: "3px solid",
+    double: "6px double",
+    dotted: "3px dotted",
+  };
+  const ticketBorder = `${borderStyleMap[design.borderStyle]} ${design.headerBg}`;
+
+  // Students to print based on mode
+  const studentsToPrint =
+    mode === "bulk"
+      ? students
+      : mode === "custom"
+        ? students.filter((s) => selectedIds.includes(s.id))
+        : students.filter((s) => s.id === selectedId);
+
+  // Print style effect
+  useEffect(() => {
+    const style = document.createElement("style");
+    style.id = "teacher-hall-ticket-print-style";
+    style.textContent = `
+      @media print {
+        body * { visibility: hidden !important; }
+        #teacher-hall-ticket-print-wrapper,
+        #teacher-hall-ticket-print-wrapper * { visibility: visible !important; }
+        #teacher-hall-ticket-print-wrapper {
+          position: fixed !important;
+          top: 0; left: 0;
+          width: 100vw;
+          background: white;
+          padding: 20px;
+        }
+        .hall-ticket-page-break { page-break-after: always; }
+        @page { margin: 1cm; size: A4; }
+      }
+    `;
+    document.head.appendChild(style);
+    return () => {
+      const el = document.getElementById("teacher-hall-ticket-print-style");
+      if (el) document.head.removeChild(el);
+    };
+  }, []);
+
+  const toggleStudentId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const renderTicket = (student: (typeof students)[0]) => (
+    <div
+      className="bg-white rounded-lg overflow-hidden"
+      style={{
+        border: ticketBorder,
+        maxWidth: "720px",
+        fontFamily: "'Times New Roman', Times, serif",
+        color: "#111",
+        margin: "0 auto",
+      }}
+    >
+      {/* Header */}
+      <div
+        className="px-6 py-5 flex items-center gap-4"
+        style={{ backgroundColor: design.headerBg }}
+      >
+        {design.showLogo && (
+          <img
+            src={logoSrc}
+            alt="Logo"
+            className="w-16 h-16 object-contain rounded"
+            style={{ background: "rgba(255,255,255,0.15)", padding: "4px" }}
+          />
+        )}
+        <div className="flex-1 text-center">
+          <h1
+            className="text-xl font-bold tracking-wide"
+            style={{ color: "white", textShadow: "0 1px 2px rgba(0,0,0,0.3)" }}
+          >
+            {design.institutionName}
+          </h1>
+          {design.tagline && (
+            <p
+              className="text-sm mt-0.5"
+              style={{ color: "rgba(255,255,255,0.85)" }}
+            >
+              {design.tagline}
+            </p>
+          )}
+        </div>
+        {design.showLogo && <div className="w-16 shrink-0" />}
+      </div>
+
+      {/* Title Banner */}
+      <div
+        className="text-center py-2.5"
+        style={{
+          backgroundColor: `${design.headerBg}22`,
+          borderBottom: `2px solid ${design.headerBg}44`,
+        }}
+      >
+        <p
+          className="text-base font-bold tracking-widest uppercase"
+          style={{ color: design.headerBg, letterSpacing: "0.2em" }}
+        >
+          Hall Ticket
+        </p>
+        <p className="text-sm font-medium" style={{ color: "#444" }}>
+          {design.examName} — {design.examYear}
+        </p>
+      </div>
+
+      {/* Body */}
+      <div className="px-6 pt-4 pb-5 relative">
+        {design.showLogo && (
+          <img
+            src={logoSrc}
+            alt=""
+            aria-hidden="true"
+            className="absolute pointer-events-none select-none"
+            style={{
+              width: "220px",
+              height: "220px",
+              objectFit: "contain",
+              opacity: 0.05,
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+            }}
+          />
+        )}
+
+        {/* Student Info */}
+        <div className="flex items-start gap-5 mb-5">
+          <div
+            className="shrink-0 w-20 h-24 rounded overflow-hidden flex items-center justify-center text-2xl font-bold"
+            style={{
+              border: `2px solid ${design.headerBg}`,
+              color: "white",
+              backgroundColor: design.headerBg,
+            }}
+          >
+            {student.photo ? (
+              <img
+                src={student.photo}
+                alt={student.name}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              (student.name?.charAt(0) ?? "?")
+            )}
+          </div>
+          <div className="flex-1 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+            {(
+              [
+                ["Student Name", student.name],
+                ["Roll Number", student.rollNo],
+                ["Class / Section", student.class],
+                ["Student ID", student.id],
+              ] as [string, string][]
+            ).map(([label, value]) => (
+              <div key={label} className="border-b border-gray-200 pb-1">
+                <span
+                  className="block text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: design.headerBg }}
+                >
+                  {label}
+                </span>
+                <span className="font-medium text-gray-800">{value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Subject Schedule */}
+        <div className="mb-5">
+          <h3
+            className="text-sm font-bold uppercase tracking-wider mb-2"
+            style={{ color: design.headerBg }}
+          >
+            Examination Schedule
+          </h3>
+          <table
+            className="w-full text-sm"
+            style={{ borderCollapse: "collapse" }}
+          >
+            <thead>
+              <tr style={{ backgroundColor: design.headerBg, color: "white" }}>
+                <th className="px-3 py-2 text-left text-xs font-semibold">#</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold">
+                  Subject
+                </th>
+                <th className="px-3 py-2 text-left text-xs font-semibold">
+                  Date
+                </th>
+                <th className="px-3 py-2 text-left text-xs font-semibold">
+                  Time
+                </th>
+                <th className="px-3 py-2 text-left text-xs font-semibold">
+                  Invigilator Sign
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {design.subjects.map((subj, idx) => (
+                <tr
+                  key={subj.id}
+                  style={{
+                    backgroundColor:
+                      idx % 2 === 0 ? "white" : `${design.headerBg}0d`,
+                  }}
+                >
+                  <td
+                    className="px-3 py-2 text-xs"
+                    style={{ border: "1px solid #e5e7eb", color: "#666" }}
+                  >
+                    {idx + 1}
+                  </td>
+                  <td
+                    className="px-3 py-2 text-sm font-medium"
+                    style={{ border: "1px solid #e5e7eb" }}
+                  >
+                    {subj.name || "—"}
+                  </td>
+                  <td
+                    className="px-3 py-2 text-xs"
+                    style={{ border: "1px solid #e5e7eb" }}
+                  >
+                    {subj.date
+                      ? new Date(subj.date).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })
+                      : "—"}
+                  </td>
+                  <td
+                    className="px-3 py-2 text-xs"
+                    style={{ border: "1px solid #e5e7eb" }}
+                  >
+                    {subj.time || "—"}
+                  </td>
+                  <td
+                    className="px-3 py-2"
+                    style={{ border: "1px solid #e5e7eb" }}
+                  >
+                    <div
+                      className="border-b border-gray-400 mt-4"
+                      style={{ minWidth: "80px" }}
+                    />
+                  </td>
+                </tr>
+              ))}
+              {design.subjects.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-3 py-3 text-center text-xs text-gray-500 italic"
+                    style={{ border: "1px solid #e5e7eb" }}
+                  >
+                    No subjects scheduled
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Instructions */}
+        <div
+          className="text-xs mb-5 p-3 rounded"
+          style={{
+            backgroundColor: `${design.headerBg}0d`,
+            border: `1px solid ${design.headerBg}33`,
+            color: "#555",
+          }}
+        >
+          <p className="font-semibold mb-1" style={{ color: design.headerBg }}>
+            Instructions:
+          </p>
+          <ol className="list-decimal list-inside space-y-0.5">
+            <li>This hall ticket must be presented at the examination hall.</li>
+            <li>Students must arrive 15 minutes before the examination.</li>
+            <li>
+              Mobile phones and electronic devices are strictly prohibited.
+            </li>
+            <li>Lost hall ticket will not be re-issued.</li>
+          </ol>
+        </div>
+
+        {/* Signatures */}
+        {(design.showPrincipalSign || design.showClassTeacherSign) && (
+          <div
+            className="flex items-end justify-between mt-6 pt-4"
+            style={{ borderTop: "1px solid #e5e7eb" }}
+          >
+            {design.showClassTeacherSign && (
+              <div className="text-center">
+                <div
+                  className="border-b-2 mb-1 mx-auto"
+                  style={{ width: "120px", borderColor: design.headerBg }}
+                />
+                <p className="text-xs font-semibold" style={{ color: "#555" }}>
+                  Class Teacher
+                </p>
+                <p className="text-xs" style={{ color: "#888" }}>
+                  Signature &amp; Date
+                </p>
+              </div>
+            )}
+            {design.showPrincipalSign && (
+              <div className="text-center">
+                <div
+                  className="border-b-2 mb-1 mx-auto"
+                  style={{ width: "120px", borderColor: design.headerBg }}
+                />
+                <p className="text-xs font-semibold" style={{ color: "#555" }}>
+                  Principal
+                </p>
+                <p className="text-xs" style={{ color: "#888" }}>
+                  Signature &amp; Seal
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div
+        className="px-6 py-2 text-center text-xs"
+        style={{
+          backgroundColor: `${design.headerBg}18`,
+          borderTop: `1px solid ${design.headerBg}33`,
+          color: "#666",
+        }}
+      >
+        {design.institutionName} · {design.examName} {design.examYear} ·
+        Official Hall Ticket
+      </div>
+    </div>
   );
-  const [selectedExam, setSelectedExam] = useState(exams[0]?.id ?? "");
-  const exam = exams.find((e) => e.id === selectedExam);
 
   return (
     <div>
       <h2 className="section-title">Hall Tickets</h2>
       <p className="section-subtitle">
-        Generate and print hall tickets for students
+        Generate and download hall tickets for your students
       </p>
 
-      <div className="flex gap-4 mb-6 flex-wrap">
-        <div className="space-y-1">
+      {/* Mode selector */}
+      <div className="flex gap-2 mb-6 flex-wrap">
+        {(["single", "custom", "bulk"] as const).map((m) => (
+          <Button
+            key={m}
+            variant={mode === m ? "default" : "outline"}
+            size="sm"
+            onClick={() => setMode(m)}
+            data-ocid={`hallticket.${m}.tab`}
+            className="capitalize"
+          >
+            {m === "single"
+              ? "Single Student"
+              : m === "custom"
+                ? "Custom (Select Students)"
+                : "Bulk (All Students)"}
+          </Button>
+        ))}
+      </div>
+
+      {/* Single mode: student selector */}
+      {mode === "single" && (
+        <div className="mb-4 space-y-1">
           <Label>Select Student</Label>
           <Select value={selectedId} onValueChange={setSelectedId}>
-            <SelectTrigger className="w-56">
+            <SelectTrigger
+              className="w-56"
+              data-ocid="hallticket.student.select"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -2185,110 +2813,83 @@ function HallTickets({
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-1">
-          <Label>Select Exam</Label>
-          <Select value={selectedExam} onValueChange={setSelectedExam}>
-            <SelectTrigger className="w-56">
-              <SelectValue placeholder="Select exam" />
-            </SelectTrigger>
-            <SelectContent>
-              {exams.map((e) => (
-                <SelectItem key={e.id} value={e.id}>
-                  {e.title}
-                </SelectItem>
-              ))}
-              {exams.length === 0 && (
-                <SelectItem value="none" disabled>
-                  No active exams
-                </SelectItem>
-              )}
-            </SelectContent>
-          </Select>
+      )}
+
+      {/* Custom mode: checkbox list */}
+      {mode === "custom" && (
+        <div className="mb-4">
+          <Label className="mb-2 block">Select Students</Label>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2 max-h-48 overflow-y-auto border rounded-lg p-3 bg-muted/30">
+            {students.map((s) => (
+              <label
+                key={s.id}
+                className="flex items-center gap-2 cursor-pointer text-sm"
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(s.id)}
+                  onChange={() => toggleStudentId(s.id)}
+                  data-ocid="hallticket.student.checkbox"
+                  className="rounded"
+                />
+                <span>{s.name}</span>
+              </label>
+            ))}
+          </div>
+          {selectedIds.length > 0 && (
+            <p className="text-xs text-muted-foreground mt-1">
+              {selectedIds.length} student(s) selected
+            </p>
+          )}
         </div>
+      )}
+
+      {/* Bulk mode info */}
+      {mode === "bulk" && (
+        <div className="mb-4 p-3 bg-muted/40 rounded-lg text-sm text-muted-foreground">
+          All {students.length} students in your class will be printed — one
+          ticket per page.
+        </div>
+      )}
+
+      {/* Print/Download button */}
+      <div className="flex justify-end mb-4 no-print">
+        <Button
+          className="gap-2"
+          onClick={() => window.print()}
+          disabled={mode === "custom" && selectedIds.length === 0}
+          data-ocid="hallticket.print.button"
+        >
+          <Printer className="w-4 h-4" />
+          {mode === "bulk"
+            ? `Print All (${students.length})`
+            : mode === "custom"
+              ? `Print Selected (${selectedIds.length})`
+              : "Print Hall Ticket"}
+        </Button>
       </div>
 
-      {student && (
-        <>
-          {/* Hall ticket card */}
+      {/* Hidden print wrapper */}
+      <div id="teacher-hall-ticket-print-wrapper">
+        {studentsToPrint.map((student, idx) => (
           <div
-            id="hall-ticket"
-            className="max-w-lg mx-auto border-2 border-foreground rounded-lg overflow-hidden print-target"
+            key={student.id}
+            className={
+              idx < studentsToPrint.length - 1
+                ? "hall-ticket-page-break mb-8"
+                : "mb-8"
+            }
           >
-            <div
-              className="p-4 text-center"
-              style={{
-                backgroundColor: "oklch(var(--primary))",
-                color: "oklch(var(--primary-foreground))",
-              }}
-            >
-              <h2 className="text-xl font-bold">Delhi Public School</h2>
-              <p className="text-sm opacity-80">
-                Established 2001 · Excellence in Education
-              </p>
-            </div>
-            <div
-              className="p-4"
-              style={{
-                backgroundColor: "oklch(0.94 0.04 264)",
-                textAlign: "center",
-              }}
-            >
-              <h3 className="text-lg font-bold text-foreground">HALL TICKET</h3>
-              <p className="text-sm text-muted-foreground">
-                {exam?.title ?? "Annual Examination 2026"}
-              </p>
-            </div>
-            <div className="p-6">
-              <div className="flex gap-6">
-                <div className="w-24 h-28 bg-muted border-2 border-border rounded flex items-center justify-center text-3xl font-bold text-muted-foreground shrink-0">
-                  {student.name.charAt(0)}
-                </div>
-                <div className="flex-1 space-y-2 text-sm">
-                  {[
-                    ["Student Name", student.name],
-                    ["Roll Number", student.rollNo],
-                    ["Class / Section", student.class],
-                    ["Student ID", student.id],
-                    ["Exam", exam?.title ?? "Annual Examination 2026"],
-                    [
-                      "Date",
-                      exam ? formatDate(exam.createdAt) : "March 20, 2026",
-                    ],
-                    ["Duration", exam ? `${exam.duration} minutes` : "3 hours"],
-                    ["Exam Center", "School Main Hall"],
-                  ].map(([k, v]) => (
-                    <div key={k} className="flex gap-2">
-                      <span className="font-semibold text-foreground w-32 shrink-0">
-                        {k}:
-                      </span>
-                      <span className="text-muted-foreground">{v}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="mt-6 pt-4 border-t border-border flex justify-between items-end text-xs text-muted-foreground">
-                <div>
-                  <p className="font-semibold text-foreground mb-1">
-                    Invigilator&apos;s Signature
-                  </p>
-                  <div className="w-32 border-b border-foreground mt-4" />
-                </div>
-                <div className="text-right">
-                  <p className="font-semibold text-foreground mb-1">
-                    Class Teacher
-                  </p>
-                  <p>{teacher?.name ?? "Teacher"}</p>
-                </div>
-              </div>
-            </div>
+            {renderTicket(student)}
           </div>
+        ))}
+      </div>
 
-          <div className="flex justify-center mt-4 no-print">
-            <Button className="gap-2" onClick={() => window.print()}>
-              <Printer className="w-4 h-4" /> Print Hall Ticket
-            </Button>
-          </div>
-        </>
+      {/* On-screen preview (single mode only) */}
+      {mode === "single" && students.find((s) => s.id === selectedId) && (
+        <div className="no-print">
+          {renderTicket(students.find((s) => s.id === selectedId)!)}
+        </div>
       )}
     </div>
   );
@@ -2297,36 +2898,313 @@ function HallTickets({
 // ============================================================
 // My Attendance (Teacher)
 // ============================================================
+// ============================================================
+// Daily Report Submission
+// ============================================================
+const REPORT_CLASSES = [
+  "LKG A",
+  "LKG B",
+  "UKG A",
+  "UKG B",
+  "GRADE I",
+  "GRADE II",
+  "GRADE III",
+  "GRADE IV",
+];
+
+const REPORT_SUBJECTS = [
+  "Mathematics",
+  "Science",
+  "English",
+  "Social Studies",
+  "Hindi",
+  "Malayalam",
+  "Physical Education",
+  "Arts",
+  "Computer Science",
+  "General",
+];
+
+function DailyReportSubmission({ currentUser }: { currentUser: CurrentUser }) {
+  const today = new Date().toISOString().split("T")[0];
+  const [dailyReports, setDailyReports] = useState<DailyTeacherReport[]>([]);
+  const [selectedClass, setSelectedClass] = useState("");
+  const [selectedSubject, setSelectedSubject] = useState("");
+  const [reportContent, setReportContent] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
+
+  useEffect(() => {
+    const reports = getDailyReports().filter(
+      (r) => r.teacherId === currentUser.id && r.date === today,
+    );
+    setDailyReports(reports);
+  }, [currentUser.id, today]);
+
+  const handleSubmit = async () => {
+    if (!selectedClass) {
+      toast.error("Please select a class");
+      return;
+    }
+    if (!selectedSubject) {
+      toast.error("Please select a subject");
+      return;
+    }
+    if (reportContent.trim().length < 10) {
+      toast.error("Report notes must be at least 10 characters");
+      return;
+    }
+    setIsSubmitting(true);
+    const report: DailyTeacherReport = {
+      id: generateId("rpt"),
+      teacherId: currentUser.id,
+      date: today,
+      class_: selectedClass,
+      subject: selectedSubject,
+      reportContent: reportContent.trim(),
+      submittedAt: new Date().toISOString(),
+    };
+    try {
+      await addDailyReportToBackend(report);
+    } catch (err) {
+      console.error("addDailyReportToBackend failed:", err);
+    }
+    setDailyReports((prev) => [...prev, report]);
+    setSelectedClass("");
+    setSelectedSubject("");
+    setReportContent("");
+    setSuccessMessage("Report submitted successfully!");
+    setTimeout(() => setSuccessMessage(""), 4000);
+    setIsSubmitting(false);
+    toast.success("Daily report submitted");
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDailyReportFromBackend(id);
+    } catch (err) {
+      console.error("deleteDailyReportFromBackend failed:", err);
+    }
+    setDailyReports((prev) => prev.filter((r) => r.id !== id));
+    toast.success("Report deleted");
+  };
+
+  const formatTime = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="section-title">Daily Report</h2>
+          <p className="section-subtitle">
+            Submit today's class reports before marking leaving attendance
+          </p>
+        </div>
+        {dailyReports.length > 0 && (
+          <span
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-green-100 text-green-700 border border-green-200"
+            data-ocid="dailyreport.count_badge"
+          >
+            <ClipboardList className="w-4 h-4" />
+            {dailyReports.length} report{dailyReports.length !== 1 ? "s" : ""}{" "}
+            submitted today
+          </span>
+        )}
+      </div>
+
+      {successMessage && (
+        <div
+          className="flex items-start gap-3 bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 mb-5"
+          data-ocid="dailyreport.success_state"
+        >
+          <span className="text-lg shrink-0">✅</span>
+          <p className="font-semibold text-sm">{successMessage}</p>
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        {/* Submit Form */}
+        <div className="bg-card border border-border rounded-xl shadow-sm p-5">
+          <h3 className="font-semibold text-foreground mb-4 flex items-center gap-2">
+            <ClipboardList className="w-4 h-4 text-primary" />
+            Submit Class Report
+          </h3>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="report-class">Class</Label>
+              <Select value={selectedClass} onValueChange={setSelectedClass}>
+                <SelectTrigger
+                  id="report-class"
+                  data-ocid="dailyreport.class.select"
+                >
+                  <SelectValue placeholder="Select class" />
+                </SelectTrigger>
+                <SelectContent>
+                  {REPORT_CLASSES.map((cls) => (
+                    <SelectItem key={cls} value={cls}>
+                      {cls}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="report-subject">Subject</Label>
+              <Select
+                value={selectedSubject}
+                onValueChange={setSelectedSubject}
+              >
+                <SelectTrigger
+                  id="report-subject"
+                  data-ocid="dailyreport.subject.select"
+                >
+                  <SelectValue placeholder="Select subject" />
+                </SelectTrigger>
+                <SelectContent>
+                  {REPORT_SUBJECTS.map((sub) => (
+                    <SelectItem key={sub} value={sub}>
+                      {sub}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="report-content">Report Notes</Label>
+              <Textarea
+                id="report-content"
+                rows={4}
+                value={reportContent}
+                onChange={(e) => setReportContent(e.target.value)}
+                placeholder="Describe what was covered in class today, student participation, any issues..."
+                data-ocid="dailyreport.content.textarea"
+              />
+              <p className="text-xs text-muted-foreground">
+                Minimum 10 characters required
+              </p>
+            </div>
+
+            <Button
+              className="w-full gap-1.5"
+              onClick={handleSubmit}
+              disabled={isSubmitting}
+              data-ocid="dailyreport.submit_button"
+            >
+              <ClipboardList className="w-4 h-4" />
+              {isSubmitting ? "Submitting..." : "Submit Report"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Today's submitted reports */}
+        <div>
+          <h3 className="font-semibold text-foreground mb-3">
+            Today's Submitted Reports
+          </h3>
+          {dailyReports.length === 0 ? (
+            <div
+              className="bg-card border border-dashed border-border rounded-xl p-8 text-center text-muted-foreground"
+              data-ocid="dailyreport.empty_state"
+            >
+              <ClipboardList className="w-10 h-10 mx-auto mb-2 opacity-30" />
+              <p className="font-medium">No reports submitted yet today</p>
+              <p className="text-sm mt-1">
+                Submit at least one report to enable Leaving Attendance
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {dailyReports.map((r, idx) => (
+                <div
+                  key={r.id}
+                  className="bg-card border border-border rounded-xl p-4 shadow-sm"
+                  data-ocid={`dailyreport.item.${idx + 1}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-primary/10 text-primary">
+                          {r.class_}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-accent text-accent-foreground">
+                          {r.subject}
+                        </span>
+                        <span className="text-xs text-muted-foreground ml-auto">
+                          {formatTime(r.submittedAt)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-muted-foreground line-clamp-2">
+                        {r.reportContent}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(r.id)}
+                      className="text-destructive hover:text-destructive/80 shrink-0"
+                      data-ocid={`dailyreport.delete_button.${idx + 1}`}
+                      aria-label="Delete report"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MyAttendance({ teacherId }: { teacherId: string }) {
   const today = new Date().toISOString().split("T")[0];
   const [records, setRecords] = useState<TeacherAttendance[]>(
     getTeacherAttendance().filter((r) => r.teacherId === teacherId),
   );
-  const [form, setForm] = useState({
-    date: today,
-    status: "present" as TeacherAttendance["status"],
-    checkInTime: "",
-    checkOutTime: "",
-  });
+  const [loading, setLoading] = useState<"arrival" | "leaving" | null>(null);
+  const [todayReports, setTodayReports] = useState<DailyTeacherReport[]>([]);
 
-  const todayRecord = records.find((r) => r.date === form.date);
+  useEffect(() => {
+    const reports = getDailyReports().filter(
+      (r) => r.teacherId === teacherId && r.date === today,
+    );
+    setTodayReports(reports);
+  }, [teacherId, today]);
 
-  const handleMark = async () => {
-    if (!form.checkInTime) {
-      toast.error("Please enter check-in time");
-      return;
-    }
+  const todayRecord = records.find((r) => r.date === today);
+  const hasSubmittedReport = todayReports.length > 0;
+
+  const getCurrentTime = () => {
+    const now = new Date();
+    return now.toTimeString().slice(0, 5); // HH:MM
+  };
+
+  const handleArrival = async () => {
     if (todayRecord) {
-      toast.error("Attendance already marked for this date");
+      toast.error("Arrival attendance already marked for today");
       return;
     }
+    setLoading("arrival");
+    const checkInTime = getCurrentTime();
     const newRecord: TeacherAttendance = {
       id: generateId("tatt"),
       teacherId,
-      date: form.date,
-      status: form.status,
-      checkInTime: form.checkInTime,
-      checkOutTime: form.checkOutTime || undefined,
+      date: today,
+      status: "present",
+      checkInTime,
+      checkOutTime: undefined,
       approvalStatus: "pending",
     };
     try {
@@ -2336,29 +3214,34 @@ function MyAttendance({ teacherId }: { teacherId: string }) {
       saveTeacherAttendance([...getTeacherAttendance(), newRecord]);
     }
     setRecords((prev) => [...prev, newRecord]);
-    setForm({
-      date: today,
-      status: "present",
-      checkInTime: "",
-      checkOutTime: "",
-    });
-    toast.success("Attendance submitted — awaiting principal approval");
+    setLoading(null);
+    toast.success(
+      `Arrival attendance recorded at ${checkInTime} — awaiting principal approval`,
+    );
   };
 
-  const handleCheckOut = async () => {
+  const handleLeaving = async () => {
     if (!todayRecord) {
-      toast.error("Mark check-in first");
+      toast.error("Please mark arrival attendance first");
       return;
     }
-    if (!form.checkOutTime) {
-      toast.error("Please enter check-out time");
+    if (todayRecord.checkOutTime) {
+      toast.error("Leaving attendance already marked for today");
       return;
     }
-    const updatedRecord = { ...todayRecord, checkOutTime: form.checkOutTime };
+    if (!hasSubmittedReport) {
+      toast.error(
+        "Please submit your daily report before marking leaving attendance",
+      );
+      return;
+    }
+    setLoading("leaving");
+    const checkOutTime = getCurrentTime();
+    const updatedRecord = { ...todayRecord, checkOutTime };
     try {
       await updateTeacherAttendanceInBackend(updatedRecord);
     } catch (err) {
-      console.error("updateTeacherAttendanceInBackend (checkout) failed:", err);
+      console.error("updateTeacherAttendanceInBackend (leaving) failed:", err);
       const all = getTeacherAttendance().map((r) =>
         r.id === todayRecord.id ? updatedRecord : r,
       );
@@ -2367,7 +3250,8 @@ function MyAttendance({ teacherId }: { teacherId: string }) {
     setRecords((prev) =>
       prev.map((r) => (r.id === todayRecord.id ? updatedRecord : r)),
     );
-    toast.success("Check-out time saved");
+    setLoading(null);
+    toast.success(`Leaving attendance recorded at ${checkOutTime}`);
   };
 
   const present = records.filter((r) => r.status === "present").length;
@@ -2397,76 +3281,217 @@ function MyAttendance({ teacherId }: { teacherId: string }) {
   return (
     <div>
       <h2 className="section-title">My Attendance</h2>
-      <p className="section-subtitle">Mark your attendance and view records</p>
+      <p className="section-subtitle">Mark your attendance for today</p>
 
-      {/* Self-mark form */}
-      <div className="bg-card border border-border rounded-lg p-5 mb-6">
-        <h3 className="font-semibold text-foreground mb-4">Mark Attendance</h3>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <div>
-            <Label>Date</Label>
-            <Input
-              type="date"
-              value={form.date}
-              min={today}
-              max={today}
-              readOnly
-            />
-          </div>
-          <div>
-            <Label>Status</Label>
-            <Select
-              value={form.status}
-              onValueChange={(v) =>
-                setForm({ ...form, status: v as TeacherAttendance["status"] })
-              }
+      {/* Today's date banner */}
+      <div className="bg-card border border-border rounded-lg p-6 mb-6">
+        <h3 className="font-semibold text-foreground mb-1">
+          Today's Attendance
+        </h3>
+        <p className="text-sm text-muted-foreground mb-5">
+          {new Date().toLocaleDateString("en-IN", {
+            weekday: "long",
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          })}
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
+          {/* Arrival Attendance */}
+          <div
+            className={`border-2 rounded-xl p-5 flex flex-col items-center gap-3 transition-colors ${
+              todayRecord?.checkInTime
+                ? "border-green-300 bg-green-50"
+                : "border-border bg-card"
+            }`}
+            data-ocid="attendance.arrival_card"
+          >
+            <div
+              className={`w-14 h-14 rounded-full flex items-center justify-center ${
+                todayRecord?.checkInTime
+                  ? "bg-green-100 text-green-700"
+                  : "bg-muted text-muted-foreground"
+              }`}
             >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="present">Present</SelectItem>
-                <SelectItem value="absent">Absent</SelectItem>
-                <SelectItem value="late">Late</SelectItem>
-              </SelectContent>
-            </Select>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-7 h-7"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"
+                />
+              </svg>
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-semibold text-foreground">
+                Arrival Attendance
+              </p>
+              {todayRecord?.checkInTime ? (
+                <>
+                  <p className="text-2xl font-bold text-green-700 mt-1">
+                    {todayRecord.checkInTime}
+                  </p>
+                  <p className="text-xs text-green-600 mt-0.5 font-medium">
+                    🔒 Recorded & Locked
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Not marked yet today
+                </p>
+              )}
+            </div>
+            {todayRecord?.checkInTime ? (
+              <div
+                className="w-full text-center py-2 px-4 rounded-lg bg-green-100 text-green-700 text-sm font-semibold border border-green-200"
+                aria-label="Arrival attendance recorded — cannot be changed"
+              >
+                ✅ Arrival Marked at {todayRecord.checkInTime}
+              </div>
+            ) : (
+              <Button
+                className="w-full gap-1.5"
+                onClick={handleArrival}
+                disabled={loading === "arrival"}
+                data-ocid="attendance.arrival_button"
+                aria-label="Mark arrival attendance"
+              >
+                {loading === "arrival"
+                  ? "Saving..."
+                  : "Mark Arrival Attendance"}
+              </Button>
+            )}
           </div>
-          <div>
-            <Label>Check-In Time</Label>
-            <Input
-              type="time"
-              value={form.checkInTime}
-              onChange={(e) =>
-                setForm({ ...form, checkInTime: e.target.value })
-              }
-            />
-          </div>
-          <div>
-            <Label>Check-Out Time</Label>
-            <Input
-              type="time"
-              value={form.checkOutTime}
-              onChange={(e) =>
-                setForm({ ...form, checkOutTime: e.target.value })
-              }
-            />
+
+          {/* Leaving Attendance */}
+          <div
+            className={`border-2 rounded-xl p-5 flex flex-col items-center gap-3 transition-colors ${
+              todayRecord?.checkOutTime
+                ? "border-blue-300 bg-blue-50"
+                : "border-border bg-card"
+            }`}
+            data-ocid="attendance.leaving_card"
+          >
+            <div
+              className={`w-14 h-14 rounded-full flex items-center justify-center ${
+                todayRecord?.checkOutTime
+                  ? "bg-blue-100 text-blue-700"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-7 h-7"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                />
+              </svg>
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-semibold text-foreground">
+                Leaving Attendance
+              </p>
+              {todayRecord?.checkOutTime ? (
+                <>
+                  <p className="text-2xl font-bold text-blue-700 mt-1">
+                    {todayRecord.checkOutTime}
+                  </p>
+                  <p className="text-xs text-blue-600 mt-0.5 font-medium">
+                    🔒 Recorded & Locked
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Not marked yet today
+                </p>
+              )}
+            </div>
+
+            {todayRecord?.checkOutTime ? (
+              <div
+                className="w-full text-center py-2 px-4 rounded-lg bg-blue-100 text-blue-700 text-sm font-semibold border border-blue-200"
+                aria-label="Leaving attendance recorded — cannot be changed"
+              >
+                ✅ Leaving Marked at {todayRecord.checkOutTime}
+              </div>
+            ) : !todayRecord?.checkInTime ? (
+              <div className="w-full flex flex-col items-center gap-2">
+                <Button
+                  className="w-full gap-1.5"
+                  variant="outline"
+                  disabled
+                  data-ocid="attendance.leaving_button"
+                  aria-label="Mark arrival attendance first before leaving attendance"
+                >
+                  Mark Leaving Attendance
+                </Button>
+                <p
+                  className="text-xs text-amber-600 text-center"
+                  data-ocid="attendance.arrival_required_notice"
+                >
+                  ⚠️ Mark arrival attendance first
+                </p>
+              </div>
+            ) : !hasSubmittedReport ? (
+              <div className="w-full flex flex-col items-center gap-2">
+                <Button
+                  className="w-full gap-1.5"
+                  variant="outline"
+                  disabled
+                  data-ocid="attendance.leaving_button"
+                  aria-label="Submit your daily report first before marking leaving attendance"
+                >
+                  Mark Leaving Attendance
+                </Button>
+                <p
+                  className="text-xs text-amber-600 text-center"
+                  data-ocid="attendance.report_required_notice"
+                >
+                  ⚠️ Submit your daily report first before marking leaving
+                  attendance
+                </p>
+              </div>
+            ) : (
+              <Button
+                className="w-full gap-1.5"
+                variant="outline"
+                onClick={handleLeaving}
+                disabled={loading === "leaving"}
+                data-ocid="attendance.leaving_button"
+                aria-label="Mark leaving attendance"
+              >
+                {loading === "leaving"
+                  ? "Saving..."
+                  : "Mark Leaving Attendance"}
+              </Button>
+            )}
           </div>
         </div>
-        <div className="flex gap-3 mt-4">
-          <Button onClick={handleMark} disabled={!!todayRecord}>
-            {todayRecord ? "Already Marked" : "Submit Attendance"}
-          </Button>
-          {todayRecord && !todayRecord.checkOutTime && (
-            <Button variant="outline" onClick={handleCheckOut}>
-              Save Check-Out Time
-            </Button>
-          )}
-        </div>
+
         {todayRecord && (
-          <p className="text-xs text-muted-foreground mt-2">
-            Today already marked — you can only update check-out time if not yet
-            saved.
-          </p>
+          <div className="text-xs text-muted-foreground text-center">
+            Approval Status:{" "}
+            <span className="font-medium capitalize">
+              {todayRecord.approvalStatus}
+            </span>{" "}
+            — pending principal review
+          </div>
         )}
       </div>
 
@@ -2495,8 +3520,8 @@ function MyAttendance({ teacherId }: { teacherId: string }) {
             <TableRow>
               <TableHead>Date</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Check-In</TableHead>
-              <TableHead>Check-Out</TableHead>
+              <TableHead>Arrival Time</TableHead>
+              <TableHead>Leaving Time</TableHead>
               <TableHead>Approval</TableHead>
             </TableRow>
           </TableHeader>
@@ -2510,7 +3535,13 @@ function MyAttendance({ teacherId }: { teacherId: string }) {
                   </TableCell>
                   <TableCell>
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${r.status === "present" ? "badge-success" : r.status === "absent" ? "badge-destructive" : "badge-warning"}`}
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
+                        r.status === "present"
+                          ? "badge-success"
+                          : r.status === "absent"
+                            ? "badge-destructive"
+                            : "badge-warning"
+                      }`}
                     >
                       {r.status}
                     </span>
@@ -3486,6 +4517,11 @@ export default function TeacherDashboard({ user, onLogout }: Props) {
       icon: <DollarSign className="w-4 h-4" />,
     },
     {
+      id: "vehiclefees",
+      label: "Vehicle Fee",
+      icon: <Bus className="w-4 h-4" />,
+    },
+    {
       id: "marks",
       label: "Upload Marks",
       icon: <BarChart3 className="w-4 h-4" />,
@@ -3526,6 +4562,12 @@ export default function TeacherDashboard({ user, onLogout }: Props) {
       icon: <Clock className="w-4 h-4" />,
     },
     {
+      id: "dailyreport",
+      label: "Daily Report",
+      icon: <ClipboardList className="w-4 h-4" />,
+      badge: null,
+    },
+    {
       id: "leave",
       label: "Leave Application",
       icon: <Mail className="w-4 h-4" />,
@@ -3561,6 +4603,13 @@ export default function TeacherDashboard({ user, onLogout }: Props) {
         );
       case "fees":
         return <FeeUpdates teacherId={user.id} />;
+      case "vehiclefees":
+        return (
+          <VehicleFeeUpdates
+            teacherId={user.id}
+            teacherName={getTeacherById(user.id)?.name ?? user.name}
+          />
+        );
       case "marks":
         return <UploadMarks teacherId={user.id} teacherClass={teacherClass} />;
       case "progress":
@@ -3581,6 +4630,8 @@ export default function TeacherDashboard({ user, onLogout }: Props) {
         return <HallTickets teacherId={user.id} teacherClass={teacherClass} />;
       case "myattendance":
         return <MyAttendance teacherId={user.id} />;
+      case "dailyreport":
+        return <DailyReportSubmission currentUser={user} />;
       case "leave":
         return <TeacherLeaveApplication user={user} />;
       case "notifications":
